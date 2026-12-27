@@ -14,7 +14,10 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 public class SagaPublisher {
     private final KafkaTemplate<String, Evenement> kafka;
 
+    private final com.hireflow.journal.outbox.OutboxWriter writer;
+
     public void publish(String topic, Evenement event) {
+        writer.append(event.eventId(), topic, event.payload().applicationId().toString(), event);
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
