@@ -223,7 +223,7 @@ Apres trois essais espaces de 1 s, consulter les logs ERROR avec topic, partitio
   puis `docker compose --profile apps start service-notification`. Vérifier le rattrapage.
 - T4 : `docker compose stop kafka`, déposer, vérifier 202, EN_ATTENTE_CANDIDAT et ERROR après expiration.
   Relancer avec `docker compose start kafka`. La publication après commit peut etre perdue.
-  L'Outbox est prevue au TP8.1.
+  Depuis le TP8.1, le relais reprend les envois en attente.
 
 Dans chaque console H2, utiliser l'URL spring.datasource.url de config-repo, utilisateur sa, mot de passe vide.
 
@@ -243,4 +243,124 @@ dispose de son propre groupe v80 pour les reponses de la Saga. Le demarrage a fr
 peut prendre plusieurs minutes. Attendre les affectations de partitions dans les logs.
 
 Les deux tests SagaTest couvrent les transitions conditionnelles, le rejeu, la concurrence,
-les refus et la compensation. La commande de validation est \`./mvnw clean verify\`.
+les refus et la compensation. La commande de validation est `./mvnw clean verify`.
+
+## TP8.1 — Outbox transactionnelle et journal des événements traités
+
+Le module `journal-kafka` fournit les journaux JPA. Garder `contrat-event` et
+`journal-kafka` dans la compilation Maven depuis la racine. Pour compiler un seul module
+avec ses dépendances locales, utiliser par exemple `./mvnw -pl service-offres -am package`.
+
+Les trois producteurs de la Saga
+enregistrent le JSON dans leur base avec les modifications métier. Chaque envoi utilise
+le topic et la clé de partition d'origine. Un acquittement déclenche une transaction
+distincte qui marque la ligne envoyée. Les quatre consommateurs enregistrent l'identifiant
+avant de traiter le message et annulent cette marque si la transaction échoue.
+
+Les sept topics du TP8.0 et les API HTTP gardent leurs contrats. Les événements d'entretien
+et d'embauche de `hireflow.events` restent sur le flux TP7. Le producteur de Candidatures
+les sérialise en JSON avant envoi avec StringSerializer.
+
+### Démarrage et observations
+
+1. Depuis la racine, lancer `./mvnw clean verify` puis `docker compose --profile apps up -d --build`.
+   Lors du passage depuis le TP8.0, reconstruire les quatre services ensemble. H2 met à jour
+   les fichiers tp80 existants. Garder les volumes pour les tests de reprise. Un événement
+   déjà perdu avant la migration nécessite une reprise métier distincte.
+2. Dans Postman, ouvrir le dossier 7 et créer une offre de démonstration avec quatre places avant la panne.
+   Chaque nouveau dépôt génère une nouvelle clé. Pour tester un doublon HTTP, réutiliser
+   exactement le même corps et la même clé. Noter le Location du 202 et le correlationId.
+3. Suivre cet identifiant dans [Kafka UI](http://localhost:8090), puis vérifier les deux
+   messages de dépôt dans [Mailpit](http://localhost:8025). Le candidat et les RH reçoivent
+   chacun un message. Le dépôt refusé ne déclenche aucun de ces deux messages.
+
+### SQL de contrôle
+
+Dans chaque console H2, reprendre l'URL spring.datasource.url du service dans config-repo,
+utilisateur sa et mot de passe vide. Candidatures, Offres et Talents possèdent les deux
+tables. Notification possède uniquement le journal de réception.
+
+```sql
+SELECT event_id, cle_partition, topic, statut, cree_le, envoye_le
+FROM outbox_event ORDER BY cree_le DESC;
+SELECT COUNT(*) FROM outbox_event WHERE statut = 0;
+-- Remplacer cet UUID par le eventId reçu dans le service interrogé.
+SELECT COUNT(*) FROM processed_event WHERE event_id = '00000000-0000-0000-0000-000000000000';
+```
+
+Pour lire la base Docker sans ouvrir la console à distance, arrêter uniquement le service
+concerné et monter son volume dans un conteneur temporaire. Exemple en Bash pour Candidatures.
+
+```bash
+docker compose --profile apps stop service-candidatures
+docker compose --profile apps run --rm --no-deps --entrypoint java service-candidatures -Dloader.main=org.h2.tools.Shell -cp app.jar org.springframework.boot.loader.launch.PropertiesLauncher -url 'jdbc:h2:file:./data/tp80-candidaturesdb;IFEXISTS=TRUE' -user sa -password '' -sql 'select event_id,topic,statut,cree_le,envoye_le from outbox_event order by cree_le desc'
+docker compose --profile apps up -d --no-deps service-candidatures
+```
+
+En PowerShell, lorsque Candidatures est arrêté, cette variante conserve le mot de passe
+vide. Adapter la valeur de `cle_partition` à la candidature de démonstration.
+
+```powershell
+docker --% compose --profile apps run --rm --no-deps --entrypoint java service-candidatures -Dloader.main=org.h2.tools.Shell -cp app.jar org.springframework.boot.loader.launch.PropertiesLauncher -url "jdbc:h2:file:./data/tp80-candidaturesdb;IFEXISTS=TRUE" -user sa -password "" -sql "select event_id,topic,statut,envoye_le from outbox_event where cle_partition='18'"
+```
+
+### Tests de validation
+
+- **Nominal et refus.** Vérifier DEPOSEE, un seul débit et deux courriels. Répéter avec une
+  offre fermée, des compétences insuffisantes et le profil bloqué. Vérifier ANNULEE,
+  un quota intact et aucune ligne de statut 0 pour les parcours terminés.
+- **T-reprise.** Exécuter `docker compose stop kafka`, déposer et vérifier le 202. Attendre le log
+  ERROR du premier échec. La ligne candidature.creee reste à 0. Redémarrer Candidatures
+  pendant la panne avec `docker compose --profile apps restart service-candidatures`, puis lancer `docker compose start kafka`. Attendre le log de reprise,
+  le passage à 1 du même eventId et le statut DEPOSEE. Ne pas refaire le POST.
+- **T-inbox.** Redémarrer Notification puis republier la clé et le JSON de candidature.confirmee
+  dans Kafka UI. Vérifier le log « Deja traite », une seule marque pour cet UUID et deux
+  e-mails au total. Avec un nouvel UUID, vérifier une seconde marque et un nombre de mails
+  inchangé grâce à la vérification métier.
+- **Rejeu complet.** Après T-reprise, rejouer candidature.candidat.valide puis
+  candidature.confirmee. Vérifier le quota, la réservation unique et les notifications.
+  Les tests OutboxTest et InboxTest couvrent aussi le rollback et les erreurs d'envoi.
+
+### Tests automatisés
+
+| Test | Vérification |
+|---|---|
+| Candidatures · OutboxTest | Un rollback annule le dépôt et la ligne. Le relais renvoie le JSON initial. Le statut reste à 0 avant acquittement et passe à 1 après. |
+| Offres · SagaTest | Le même UUID est filtré. Un nouvel UUID pour la même candidature passe la garde et laisse le quota intact. |
+| Notification · InboxTest | Un échec SMTP annule la marque. Les rejeux suivants conservent deux traces métier pour un dépôt. |
+| Talents · ListenersIntegrationTest | Le vrai consommateur Kafka embarqué traite le message suivant après un événement invalide. |
+| Candidatures · KafkaStartupTest | Seul le listener dont le démarrage a échoué effectue une nouvelle tentative. |
+
+Pour isoler les trois tests du journal depuis la racine, lancer
+`./mvnw -pl service-candidatures,service-notification -am test "-Dtest=OutboxTest,InboxTest,KafkaStartupTest" "-Dsurefire.failIfNoSpecifiedTests=false"`.
+Sous Windows, remplacer `./mvnw` par `.\mvnw.cmd`.
+
+### Redémarrage pendant la panne
+
+Lorsqu'on coupe Kafka, Docker peut retirer le nom DNS `kafka`. Pour préserver le démarrage
+des applications, Config Server désactive le démarrage automatique des listeners Spring.
+`app.kafka.deferred-start=true` déclenche leur démarrage à ApplicationReadyEvent et retente
+toutes les dix secondes les seuls consommateurs qui ont échoué. Un listener démarré
+continue à gérer les déconnexions avec son client Kafka. Conserver les deux propriétés
+ensemble. Les tests qui désactivent les listeners n'activent pas ce mécanisme.
+
+### Exploitation et limites
+
+Un délai entre le commit SQL et le premier acquittement est normal. Pour voir la reprise,
+chercher `Reprise topic=`, puis `Acquitte topic=` avec le même identifiant dans les logs.
+Sur un ancien environnement Compose, si le serveur de configuration ne possède pas encore
+de contrôle de santé, lancer `docker compose --profile apps up -d --no-deps --wait config-server`
+avant de démarrer les quatre applications.
+
+
+Configurer `app.outbox.interval-ms` et `app.outbox.min-age-ms` dans Config Server, tous deux
+à 30000 par défaut. Chaque instance reprend les 100 lignes les plus anciennes à chaque passage.
+Le producteur attend au maximum 5 s les métadonnées, 10 s par requête et 20 s pour la livraison.
+Un envoi interrompu après l'ack mais avant le marquage peut être rejoué. Avec `acks=1` sur
+un broker unique, une perte du disque après acquittement reste possible.
+
+L'Inbox protège les écritures locales. SMTP reste externe. Si un premier envoi réussit
+avant l'échec du second ou du commit, un destinataire peut recevoir un doublon.
+Conserver les journaux pendant le jalon. Après expiration de la fenêtre de rejeu, chaque
+service peut purger manuellement ses lignes acquittées et les marques des messages qui
+ne seront plus rejoués. Toujours conserver les lignes en attente.
