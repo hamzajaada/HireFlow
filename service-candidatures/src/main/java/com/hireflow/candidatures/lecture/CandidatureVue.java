@@ -41,7 +41,7 @@ public class CandidatureVue {
     private String motif;
     private String statutDepot;
 
-    @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true)
+    @OneToMany(fetch = FetchType.EAGER, cascade = CascadeType.ALL, orphanRemoval = true)
     @JoinColumn(name = "application_id", nullable = false)
     @OrderColumn(name = "position_skill")
     private java.util.List<CompetenceVue> competences = new java.util.ArrayList<>();
