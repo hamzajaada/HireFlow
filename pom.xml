@@ -12,6 +12,7 @@
          Spring Boot autonome avec son propre parent spring-boot-starter-parent. -->
     <modules>
         <module>contrat-event</module>
+        <module>journal-kafka</module>
         <module>service-offres</module>
         <module>service-candidatures</module>
         <module>service-talents</module>

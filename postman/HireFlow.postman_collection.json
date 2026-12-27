@@ -2314,6 +2314,144 @@
           ]
         }
       ]
+    },
+    {
+      "name": "7. TP8.1 - Reprise et rejeu (manuel)",
+      "description": "Suivre le README pour simuler la panne. Apres reprise, relancer les GET avec le meme tp81Id.",
+      "item": [
+        {
+          "name": "0 - Créer une offre de démonstration avant la panne",
+          "request": {
+            "method": "POST",
+            "url": "{{gw}}/offers",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"intitule\": \"TP8.1 - Reprise Kafka\",\n  \"departement\": \"IT\",\n  \"quota\": 4\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(201);",
+                  "pm.collectionVariables.set(\"tp81Offer\",pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "1 - Depot avec Kafka disponible ou coupe",
+          "request": {
+            "method": "POST",
+            "url": "{{gw}}/applications",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "idempotencyKey",
+                "value": "tp81-{{tp81Uid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"offerId\": {{tp81Offer}},\n  \"candidatEmail\": \"tp81-{{tp81Uid}}@example.org\",\n  \"competences\": [\n    {\n      \"nom\": \"Java\",\n      \"niveau\": 5\n    },\n    {\n      \"nom\": \"Spring Boot\",\n      \"niveau\": 4\n    }\n  ]\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(202);",
+                  "pm.collectionVariables.set(\"tp81Id\",pm.response.json().id);"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"tp81Uid\",pm.variables.replaceIn(\"{{$guid}}\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2 - Suivi avant et apres reprise",
+          "request": {
+            "method": "GET",
+            "url": "{{gw}}/applications/{{tp81Id}}",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(200);",
+                  "pm.expect(pm.response.json().id).to.eql(Number(pm.collectionVariables.get(\"tp81Id\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3 - Quota avant et apres rejeu",
+          "request": {
+            "method": "GET",
+            "url": "{{gw}}/offers/{{tp81Offer}}",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(200);",
+                  "pm.expect(pm.response.json().placesDisponibles).to.be.at.least(0);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4 - Deux notifications par confirmation",
+          "request": {
+            "method": "GET",
+            "url": "{{gw}}/notifications",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(200);",
+                  "const id = Number(pm.collectionVariables.get(\"tp81Id\"));",
+                  "pm.expect(pm.response.json().filter(x=> x.applicationId===id && x.type===\"CANDIDATURE_RECUE\")).to.have.length(2);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
     }
   ]
 }
