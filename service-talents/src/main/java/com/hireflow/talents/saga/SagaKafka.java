@@ -14,7 +14,8 @@ import org.springframework.util.backoff.FixedBackOff;
 
 @org.springframework.boot.autoconfigure.AutoConfigurationPackage(basePackageClasses = {
         com.hireflow.journal.inbox.ProcessedEvent.class, com.hireflow.journal.outbox.OutboxEvent.class})
-@org.springframework.context.annotation.Import({com.hireflow.journal.outbox.OutboxWriter.class,
+@org.springframework.context.annotation.Import({com.hireflow.journal.inbox.Inbox.class,
+        com.hireflow.journal.outbox.OutboxWriter.class,
         com.hireflow.journal.outbox.OutboxSender.class,
         com.hireflow.journal.outbox.OutboxRelay.class})
 @Configuration

@@ -35,6 +35,20 @@ public class NotificationService {
     @Value("${hireflow.mail.from:noreply@hireflow.local}")
     private String expediteur = "noreply@hireflow.local";
 
+    private final com.hireflow.journal.inbox.Inbox inbox;
+
+    @org.springframework.transaction.annotation.Transactional
+    public void confirmer(com.hireflow.contrat.candidatures.CandidatureConfirmeeEvent event) {
+        if (!inbox.marquerTraite(event.eventId())) {
+            return;
+        }
+        var p = event.payload();
+        if (!notifications.existsByApplicationIdAndType(p.applicationId(), TypeNotification.CANDIDATURE_RECUE)) {
+            candidatureRecue(new ApplicationSubmittedEvent(p.applicationId(), p.offerId(),
+                    p.candidatEmail(), p.cvUrl(), p.date()));
+        }
+    }
+
     public void candidatureRecue(ApplicationSubmittedEvent e) {
         envoyer(TypeNotification.CANDIDATURE_RECUE, e.candidatEmail(), e.applicationId(),
                 "Candidature n°" + e.applicationId() + " bien reçue",

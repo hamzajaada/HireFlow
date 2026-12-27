@@ -6,7 +6,6 @@ import com.hireflow.contrat.talents.*;
 import com.hireflow.contrat.commun.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import com.hireflow.offres.dto.CandidateSkill;
@@ -18,14 +17,17 @@ import com.hireflow.offres.service.EligibilityService;
 @RequiredArgsConstructor
 @Slf4j
 public class PlacesSaga {
+    private final com.hireflow.journal.inbox.Inbox inbox;
     private final JobOfferRepository offers;
     private final ReservationRepository reservations;
     private final EligibilityService eligibility;
     private final SagaPublisher publisher;
 
-    @KafkaListener(topics = CandidatValideEvent.TOPIC, containerFactory = "sagaFactory")
     @Transactional
     public void receive(CandidatValideEvent event) {
+        if (!inbox.marquerTraite(event.eventId())) {
+            return;
+        }
         var p = event.payload();
         var offer = offers.lockOffer(p.offerId()).orElse(null);
         if (offer == null) {
@@ -57,9 +59,11 @@ public class PlacesSaga {
                 event.payload().resultat("EN_ATTENTE_PLACE", null, reason)));
     }
 
-    @KafkaListener(topics = CandidatureAnnuleeEvent.TOPIC, containerFactory = "sagaFactory")
     @Transactional
     public void receive(CandidatureAnnuleeEvent event) {
+        if (!inbox.marquerTraite(event.eventId())) {
+            return;
+        }
         var p = event.payload();
         // Meme verrou que la reservation, y compris quand les topics arrivent dans le desordre.
         var offer = offers.lockOffer(p.offerId()).orElse(null);

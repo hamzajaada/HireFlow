@@ -17,6 +17,7 @@ import static org.mockito.Mockito.*;
 class SagaTest {
     @MockitoBean SagaPublisher publisher;
     @Autowired PlacesSaga saga;
+    @Autowired com.hireflow.journal.inbox.ProcessedEventRepository inbox;
     @Autowired ReservationRepository reservations;
     @Autowired com.hireflow.offres.repository.JobOfferRepository offers;
 
@@ -31,8 +32,14 @@ class SagaTest {
     @Test
     void replay() {
         var event = validation(50L, 1L);
+        var initial = inbox.count();
         saga.receive(event);
+        assertTrue(inbox.existsById(event.eventId()));
+        assertEquals(initial + 1, inbox.count());
         saga.receive(event);
+        assertEquals(initial + 1, inbox.count());
+        saga.receive(new CandidatValideEvent(event, event.payload()));
+        assertEquals(initial + 2, inbox.count());
         assertEquals(2, offers.findById(1L).orElseThrow().getPlacesDisponibles());
         assertTrue(reservations.existsById(50L));
         verify(publisher).publish(eq(PlaceReserveeEvent.TOPIC), any());

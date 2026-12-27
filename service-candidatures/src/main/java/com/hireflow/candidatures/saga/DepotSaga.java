@@ -6,7 +6,6 @@ import com.hireflow.contrat.talents.*;
 import com.hireflow.contrat.commun.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import com.hireflow.candidatures.application.repository.ApplicationRepository;
@@ -21,6 +20,7 @@ import static com.hireflow.candidatures.application.enums.ApplicationStatus.*;
 @Component
 @RequiredArgsConstructor
 public class DepotSaga {
+    private final com.hireflow.journal.inbox.Inbox inbox;
     private final ApplicationRepository applications;
     private final SagaPublisher publisher;
     private final ApplicationEventPublisher changes;
@@ -39,18 +39,22 @@ public class DepotSaga {
         return true;
     }
 
-    @KafkaListener(topics = CandidatValideEvent.TOPIC, containerFactory = "sagaFactory")
     @Transactional
     public void receive(CandidatValideEvent event) {
+        if (!inbox.marquerTraite(event.eventId())) {
+            return;
+        }
         var p = event.payload();
         if (transition(event, EN_ATTENTE_PLACE, EN_ATTENTE_CANDIDAT)) {
             log.info("En attente de place candidature={}", p.applicationId());
         }
     }
 
-    @KafkaListener(topics = CandidatRefuseEvent.TOPIC, containerFactory = "sagaFactory")
     @Transactional
     public void receive(CandidatRefuseEvent event) {
+        if (!inbox.marquerTraite(event.eventId())) {
+            return;
+        }
         var p = event.payload();
         if (transition(event, ANNULEE, EN_ATTENTE_CANDIDAT)) {
             publisher.publish(CandidatureAnnuleeEvent.TOPIC, new CandidatureAnnuleeEvent(event,
@@ -58,9 +62,11 @@ public class DepotSaga {
         }
     }
 
-    @KafkaListener(topics = PlaceReserveeEvent.TOPIC, containerFactory = "sagaFactory")
     @Transactional
     public void receive(PlaceReserveeEvent event) {
+        if (!inbox.marquerTraite(event.eventId())) {
+            return;
+        }
         var p = event.payload();
         if (transition(event, DEPOSEE, EN_ATTENTE_CANDIDAT, EN_ATTENTE_PLACE)) {
             publisher.publish(CandidatureConfirmeeEvent.TOPIC, new CandidatureConfirmeeEvent(event,
@@ -68,9 +74,11 @@ public class DepotSaga {
         }
     }
 
-    @KafkaListener(topics = PlaceRefuseeEvent.TOPIC, containerFactory = "sagaFactory")
     @Transactional
     public void receive(PlaceRefuseeEvent event) {
+        if (!inbox.marquerTraite(event.eventId())) {
+            return;
+        }
         var p = event.payload();
         if (transition(event, ANNULEE, EN_ATTENTE_CANDIDAT, EN_ATTENTE_PLACE)) {
             publisher.publish(CandidatureAnnuleeEvent.TOPIC, new CandidatureAnnuleeEvent(event,
@@ -79,9 +87,11 @@ public class DepotSaga {
     }
 
 
-    @KafkaListener(topics = CandidatureAnnuleeEvent.TOPIC, containerFactory = "sagaFactory")
     @Transactional
     public void receive(CandidatureAnnuleeEvent event) {
+        if (!inbox.marquerTraite(event.eventId())) {
+            return;
+        }
         // Fait terminal : ne jamais republier l'annulation.
         transition(event, ANNULEE, EN_ATTENTE_PLACE, DEPOSEE);
     }
