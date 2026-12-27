@@ -11,22 +11,43 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 public class CandidatureVue {
     public void appliquer(CandidaturePayload p, String cible) {
+        if (statutDepot != null && rang(cible) < rang(statutDepot)) {
+            return;
+        }
         applicationId = p.applicationId();
         offerId = p.offerId();
         candidatEmail = p.candidatEmail();
         date = p.date();
         candidatId = p.candidatId();
-        candidatNom = p.candidatNom();
-        offreIntitule = p.offreIntitule();
+        if (p.candidatNom() != null) candidatNom = p.candidatNom();
+        if (p.offreIntitule() != null) offreIntitule = p.offreIntitule();
         profil = p.profil();
         reservationId = p.reservationId();
         motif = p.motif();
         statutDepot = cible;
-        competences.clear();
+        // Le snapshot des competences est immuable pendant le depot.
+        // Eviter de recreer les lignes lors d'un doublon Kafka.
+        if (!competences.isEmpty()) {
+            return;
+        }
         for (var c : p.competences()) {
             competences.add(new CompetenceVue(c.nom(), c.niveau()));
         }
     }
+
+    private static int rang(String statut) {
+        return switch (statut) {
+            case "EN_ATTENTE_CANDIDAT" -> 0;
+            case "EN_ATTENTE_PLACE" -> 1;
+            case "DEPOSEE" -> 2;
+            case "ANNULEE" -> 3;
+            default -> throw new IllegalArgumentException(statut);
+        };
+    }
+
+    @Version
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Long version;
 
     @Id
     private Long applicationId;

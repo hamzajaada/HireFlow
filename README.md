@@ -364,3 +364,60 @@ avant l'échec du second ou du commit, un destinataire peut recevoir un doublon.
 Conserver les journaux pendant le jalon. Après expiration de la fenêtre de rejeu, chaque
 service peut purger manuellement ses lignes acquittées et les marques des messages qui
 ne seront plus rejoués. Toujours conserver les lignes en attente.
+
+## TP8.2 ? Fiche de suivi du d?p?t
+
+Consulter `GET /applications/{id}/detail` via la Gateway. Le POST r?pond 202 et cr?e
+la candidature, sa fiche et le message Outbox dans la m?me transaction. La fiche
+appara?t imm?diatement avec les comp?tences d?clar?es. Apr?s publication, la
+lecture peut ?tre en retard. Un identifiant absent de la vue donne 404.
+
+Le crit?re retenu est la forme des donn?es. Un BFF assemblerait ? chaque appel
+le profil Talents et l'offre. Ici Candidatures conserve les valeurs du d?p?t
+dans candidature_vue et competence_candidature_vue, avec sa propre transaction
+par fait. Le co?t est une copie ? maintenir dans la m?me base H2. Une forte
+charge pourrait justifier un stockage s?par?. La liste, le pipeline et le GET
+simple suivent aussi les entretiens et d?cisions RH apr?s le d?p?t. Pour ces
+?crans utiliser statut, pour la fiche utiliser statutDepot. Feign reste utile
+aux entretiens. Offres et Talents lisent leurs propres donn?es, Notification
+consomme les faits et les services techniques ne composent aucune fiche m?tier.
+
+| Fait | statutDepot | Donn?es ajout?es |
+|---|---|---|
+| candidature.candidat.valide | EN_ATTENTE_PLACE | Talents fournit candidatId, profil et candidatNom |
+| candidature.candidat.refuse | ANNULEE | motif et identifiant |
+| candidature.place.reservee | DEPOSEE | Offres fournit offreIntitule et reservationId |
+| candidature.place.refusee | ANNULEE | motif et intitul? si connu |
+| candidature.annulee | ANNULEE | motif de compensation |
+
+Les champs ajout?s sont facultatifs pour les anciens messages. D?ployer les
+lecteurs compatibles avant les producteurs. Le groupe hireflow-candidatures-projection-tp82
+utilise la cible du topic. Une r?servation peut arriver avant la validation.
+La version JPA d?tecte les ?critures concurrentes et le listener Kafka r?essaie.
+La priorit? cro?t de EN_ATTENTE_CANDIDAT ? EN_ATTENTE_PLACE puis DEPOSEE puis
+ANNULEE. Le rejeu remplace les comp?tences sans les multiplier. L'Inbox prot?ge
+les effets m?tier m?me lors d'une reconstruction ind?pendante de la fiche.
+
+### D?monstration via Postman
+
+Lancer le dossier TP8.2 CQRS avec un d?lai de 1 s entre les requ?tes et une
+offre 1 disponible. Le runner attend au plus 30 lectures. Conserver tp82Id.
+
+1. V?rifier DEPOSEE, candidatNom, offreIntitule et une seule r?servation avec les requ?tes SQL du TP8.0.
+2. Refaire le POST avec bloque@hireflow.local et une nouvelle cl?. Attendre ANNULEE, PROFIL_BLOQUE et v?rifier l'absence de r?servation et de fait de place.
+3. Utiliser l'offre 4 sans quota avec une adresse neuve. V?rifier ANNULEE, le motif et le quota inchang?.
+4. Ex?cuter `docker compose --profile apps stop service-talents service-offres`, relancer la lecture du premier d?p?t et v?rifier le m?me JSON en 200. Relancer les voisins avec start.
+5. Dans Kafka UI recopier la validation du premier dossier sur le m?me topic et la m?me cl? avec un nouvel eventId. V?rifier DEPOSEE et le compteur. Rejouer ensuite les contr?les Inbox, compensation et panne Kafka du TP8.1.
+6. Sur une pile jetable, sauvegarder les fiches, arr?ter service-candidatures puis ex?cuter les commandes PowerShell suivantes depuis la racine.
+
+```powershell
+docker --% compose --profile apps run --rm --no-deps --entrypoint java service-candidatures -Dloader.main=org.h2.tools.Shell -cp app.jar org.springframework.boot.loader.launch.PropertiesLauncher -url "jdbc:h2:file:./data/tp80-candidaturesdb;IFEXISTS=TRUE" -user sa -password "" -sql "DELETE FROM competence_candidature_vue; DELETE FROM candidature_vue"
+docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka:29092 --group hireflow-candidatures-projection-tp82 --reset-offsets --to-earliest --all-topics --execute
+docker compose --profile apps start service-candidatures
+docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka:29092 --group hireflow-candidatures-projection-tp82 --describe
+```
+
+Attendre un retard nul. V?rifier les fiches, les comp?tences et les compteurs.
+Seuls les faits encore conserv?s par Kafka permettent la reconstruction.
+La cr?ation initiale provient du POST, donc un d?p?t sans fait ult?rieur manque
+apr?s vidage. Conserver les offsets des groupes m?tier et leurs tables Inbox.

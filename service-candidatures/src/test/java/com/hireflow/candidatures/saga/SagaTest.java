@@ -17,21 +17,36 @@ import static org.mockito.Mockito.*;
 class SagaTest {
     @MockitoBean SagaPublisher publisher;
     @Autowired com.hireflow.candidatures.application.service.ApplicationService service;
+    @Autowired com.hireflow.candidatures.lecture.ProjectionDepot projection;
+    @Autowired com.hireflow.candidatures.lecture.DetailController detail;
+    @Autowired com.hireflow.candidatures.lecture.CandidatureVueRepository vues;
     @Autowired DepotSaga saga;
 
     @Test
     void replayAndEarlyReservation() {
         var req = new com.hireflow.candidatures.application.dto.ApplicationRequest(
-                1L, "tp80@example.org", null, null, List.of());
+                1L, "tp80@example.org", null, null, List.of(
+                        new com.hireflow.candidatures.application.dto.DeclaredSkill("Java", 5)));
         var app = service.deposer(req, "tp80");
         assertEquals(app.id(), service.deposer(req, "tp80").id());
         assertEquals("EN_ATTENTE_CANDIDAT", app.statut().name());
         var captor = org.mockito.ArgumentCaptor.forClass(CandidatureCreeeEvent.class);
         verify(publisher).publish(eq(CandidatureCreeeEvent.TOPIC), captor.capture());
         var created = captor.getValue();
-        var validated = new CandidatValideEvent(created, created.payload().avecProfil(4L, "NOUVEAU"));
+        assertEquals("EN_ATTENTE_CANDIDAT", detail.detail(app.id()).getStatutDepot());
+        var validated = new CandidatValideEvent(created, created.payload().avecProfil(4L, "NOUVEAU")
+                .enrichi("Ali", null));
         var reserved = new PlaceReserveeEvent(validated, validated.payload().resultat(
                 "EN_ATTENTE_PLACE", app.id(), null));
+        vues.deleteById(app.id());
+        assertThrows(com.hireflow.candidatures.common.ResourceNotFoundException.class,
+                () -> detail.detail(app.id()));
+        projection.receive(reserved);
+        projection.receive(reserved);
+        assertEquals(1, detail.detail(app.id()).getCompetences().size());
+        projection.receive(validated);
+        assertEquals("DEPOSEE", detail.detail(app.id()).getStatutDepot());
+        assertEquals("Ali", detail.detail(app.id()).getCandidatNom());
         saga.receive(reserved);
         saga.receive(validated);
         saga.receive(reserved);
@@ -40,6 +55,9 @@ class SagaTest {
         assertEquals(created.eventId(), validated.causationId());
         var cancel = new CandidatureAnnuleeEvent(reserved,
                 reserved.payload().resultat("ANNULEE", app.id(), "RETRAIT"));
+        projection.receive(cancel);
+        projection.receive(reserved);
+        assertEquals("ANNULEE", detail.detail(app.id()).getStatutDepot());
         saga.receive(cancel);
         saga.receive(cancel);
         saga.receive(reserved);
