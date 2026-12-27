@@ -11,5 +11,10 @@ public record JobOfferRequest(
         String departement,
         @PositiveOrZero BigDecimal salaireMax,
         LocalDate datePublication,
-        @Valid List<SkillRequest> requiredSkills) {
+        @Valid List<SkillRequest> requiredSkills,
+        @PositiveOrZero Integer quota) {
+    public JobOfferRequest(String intitule, String departement, BigDecimal salaireMax,
+                           LocalDate datePublication, List<SkillRequest> requiredSkills) {
+        this(intitule, departement, salaireMax, datePublication, requiredSkills, null);
+    }
 }

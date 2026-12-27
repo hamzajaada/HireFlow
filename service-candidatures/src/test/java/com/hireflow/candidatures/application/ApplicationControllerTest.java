@@ -26,19 +26,23 @@ class ApplicationControllerTest {
     @MockitoBean ApplicationService service;
 
     @Test
-    void depotRefuse_renvoie422() throws Exception {
-        when(service.deposer(any())).thenThrow(
-                new RejectedApplicationException("Candidature refusée : l'offre 3 n'est pas OUVERTE"));
-
-        mvc.perform(post("/applications").contentType(MediaType.APPLICATION_JSON)
+    void depotAsynchrone() throws Exception {
+        var result = com.hireflow.candidatures.application.dto.ApplicationResponse.from(
+                com.hireflow.candidatures.application.entite.Application.builder()
+                        .id(12L).statut(ApplicationStatus.EN_ATTENTE_CANDIDAT).build());
+        when(service.deposer(any(), any())).thenReturn(result);
+        mvc.perform(post("/applications").header("idempotencyKey", "demo")
+                        .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"offerId\":3,\"candidatEmail\":\"amine@email.com\"}"))
-                .andExpect(status().isUnprocessableEntity())
-                .andExpect(jsonPath("$.message").value("Candidature refusée : l'offre 3 n'est pas OUVERTE"));
+                .andExpect(status().isAccepted())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Location", "/applications/12"))
+                .andExpect(jsonPath("$.statut").value("EN_ATTENTE_CANDIDAT"));
     }
 
     @Test
     void emailInvalide_renvoie400() throws Exception {
-        mvc.perform(post("/applications").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/applications").header("idempotencyKey","invalid").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"offerId\":1,\"candidatEmail\":\"pas-un-email\"}"))
                 .andExpect(status().isBadRequest());
     }

@@ -30,9 +30,21 @@ public class ApplicationController {
     private final ApplicationService service;
 
     @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    public ApplicationResponse deposer(@Valid @RequestBody ApplicationRequest req) {
-        return service.deposer(req);
+    public org.springframework.http.ResponseEntity<ApplicationResponse> deposer(
+            @org.springframework.web.bind.annotation.RequestHeader("idempotencyKey") String key,
+            @Valid @RequestBody ApplicationRequest req) {
+        if (key.isBlank() || key.length() > 255) {
+            throw new IllegalArgumentException("idempotencyKey invalide");
+        }
+        ApplicationResponse result;
+        try {
+            result = service.deposer(req, key);
+        } catch (org.springframework.dao.DataIntegrityViolationException conflict) {
+            // Un autre POST peut avoir valide la meme cle pendant la premiere transaction.
+            result = service.relireDepot(req, key, conflict);
+        }
+        return org.springframework.http.ResponseEntity.accepted()
+                .location(java.net.URI.create("/applications/" + result.id())).body(result);
     }
 
     @GetMapping

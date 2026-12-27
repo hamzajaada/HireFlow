@@ -25,3 +25,5 @@ node_modules/
 
 # fichiers de test locaux (non versionnes)
 scratch/
+
+**/data/tp80-*.db

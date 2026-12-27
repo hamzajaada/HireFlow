@@ -21,6 +21,11 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.NOT_FOUND, e.getMessage(), req);
     }
 
+    @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
+    ResponseEntity<Void> duplicate() {
+        return ResponseEntity.status(HttpStatus.CONFLICT).build();
+    }
+
     @ExceptionHandler(BusinessException.class)
     ResponseEntity<ApiError> conflict(BusinessException e, HttpServletRequest req) {
         return build(HttpStatus.CONFLICT, e.getMessage(), req);
@@ -43,7 +48,7 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, msg, req);
     }
 
-    @ExceptionHandler({MethodArgumentTypeMismatchException.class, HttpMessageNotReadableException.class,
+    @ExceptionHandler({org.springframework.web.bind.MissingRequestHeaderException.class, MethodArgumentTypeMismatchException.class, HttpMessageNotReadableException.class,
             IllegalArgumentException.class})
     ResponseEntity<ApiError> badRequest(Exception e, HttpServletRequest req) {
         return build(HttpStatus.BAD_REQUEST, "Requête invalide : " + e.getMessage(), req);

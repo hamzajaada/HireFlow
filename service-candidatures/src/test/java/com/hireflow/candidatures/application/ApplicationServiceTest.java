@@ -44,47 +44,26 @@ class ApplicationServiceTest {
     private final ApplicationRequest req = new ApplicationRequest(1L, "Amine@Email.com",
             "https://cv.example.com/amine.pdf", "Motivé", List.of(new DeclaredSkill("Java", 4)));
 
-    @Test
-    void offreFermee_refusAvec422_etRienEnregistre() {                     // RG3
-        when(offreClient.verifier(eq(1L), any()))
-                .thenReturn(new EligibilityResponse(1L, "POURVUE", false, true, List.of(), false));
-
-        assertThrows(RejectedApplicationException.class, () -> service.deposer(req));
-        verify(applications, never()).save(any());
-        verify(events, never()).applicationSubmitted(any());
-    }
+    @Mock com.hireflow.candidatures.saga.SagaPublisher saga;
 
     @Test
-    void competenceManquante_refusAvec422() {                              // RG4
-        when(offreClient.verifier(eq(1L), any())).thenReturn(new EligibilityResponse(1L, "OUVERTE", true, false,
-                List.of(new MissingSkill("Spring Boot", 3, 1)), false));
-
-        var e = assertThrows(RejectedApplicationException.class, () -> service.deposer(req));
-        assertEquals("Candidature refusée : compétences insuffisantes : Spring Boot (minimum 3)", e.getMessage());
-    }
-
-    @Test
-    void depotValide_enregistreDeposee_etPublieSubmitted() {               // RG1, RG5
-        when(offreClient.verifier(eq(1L), any()))
-                .thenReturn(new EligibilityResponse(1L, "OUVERTE", true, true, List.of(), true));
-        when(applications.save(any())).thenAnswer(inv -> {
+    void depotEnAttenteSansFeign() {
+        when(applications.saveAndFlush(any())).thenAnswer(inv -> {
             Application a = inv.getArgument(0);
             a.setId(12L);
             return a;
         });
-
-        var res = service.deposer(req);
-
-        assertEquals(ApplicationStatus.DEPOSEE, res.statut());
-        assertEquals("amine@email.com", res.candidatEmail());
-        verify(events).applicationSubmitted(any());
+        var result = service.deposer(req, "tp8");
+        assertEquals(ApplicationStatus.EN_ATTENTE_CANDIDAT, result.statut());
+        verify(saga).publish(eq("candidature.creee"), any());
+        verify(offreClient, never()).verifier(any(), any());
     }
 
     @Test
     void doublon_refusAvec409_sansAppelerFeign() {                           // RG2
-        when(applications.existsByOfferIdAndCandidatEmailIgnoreCase(1L, "Amine@Email.com")).thenReturn(true);
+        when(applications.existsByOfferIdAndCandidatEmailIgnoreCase(1L, "amine@email.com")).thenReturn(true);
 
-        assertThrows(BusinessException.class, () -> service.deposer(req));
+        assertThrows(BusinessException.class, () -> service.deposer(req, "tp8"));
         verify(offreClient, never()).verifier(any(), any());
     }
 
@@ -138,7 +117,7 @@ class ApplicationServiceTest {
 
         var colonnes = service.pipeline(null);
 
-        assertEquals(4, colonnes.size());
+        assertEquals(ApplicationStatus.values().length, colonnes.size());
         assertEquals(1, colonnes.get(ApplicationStatus.DEPOSEE).size());
         assertEquals(0, colonnes.get(ApplicationStatus.RETENUE).size());
     }

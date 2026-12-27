@@ -14,7 +14,7 @@ L'organisation du dépôt reprend celle du projet de référence du cours, [tp-m
 |---|---|---|---|
 | Hamza | `service-offres` (offres, compétences, éligibilité, avancement) | Config Server | expose Feign ①, consomme `interview.completed` et `application.accepted` |
 | Douae | `service-talents` (candidats, tests, onboarding) | Eureka | expose Feign ②, consomme les 3 événements |
-| Yasmine | `service-candidatures` · Application (dépôt, décision, pipeline) + `service-notification` | Gateway | client Feign ① + fallback, publie `application.submitted` et `application.accepted` |
+| Yasmine | `service-candidatures` · Application (dépôt, décision, pipeline) + `service-notification` | Gateway | client Feign ① + fallback, publie `candidature.confirmee` et `application.accepted` |
 | Abderahman | `service-candidatures` · Interview (entretiens, notation, temps réel SSE) | Docker (compose + Dockerfile) | client Feign ② + fallback, publie `interview.completed` |
 
 ## Exigences du module
@@ -34,7 +34,7 @@ L'organisation du dépôt reprend celle du projet de référence du cours, [tp-m
 
 - Java 17, Maven (wrapper fourni : `./mvnw`)
 - Spring Boot 3.5, Spring Cloud 2025.0 (Config Server, Eureka, Gateway, OpenFeign, Resilience4j)
-- Spring Data JPA + **H2 en mémoire** (une base par service, données de démo dans `data.sql`)
+- Spring Data JPA + **H2 sur disque** (une base par service, données de démo dans `data.sql`)
 - **Kafka** (Spring Kafka) pour les événements
 - **Spring Mail + Mailpit** pour les emails (SMTP de test, aucun email ne part vraiment sur Internet)
 - Lombok, springdoc-openapi (Swagger)
@@ -72,16 +72,16 @@ Chaque service n'a dans `src/main/resources/application.properties` que son nom 
 | candidatures · Interview | `GET/POST /applications/{id}/interviews`, `GET/DELETE /interviews/{id}`, `PUT /interviews/{id}/evaluation` |
 | notification | `GET /notifications?destinataire=`, `POST /notifications/email` |
 
-Une candidature n'a ni `PUT` ni `DELETE` : c'est un choix métier. Une candidature déposée ne se modifie pas et ne s'efface pas, elle **change de statut** (DEPOSEE → EN_ENTRETIEN → RETENUE ou REFUSEE) et garde ainsi l'historique du recrutement.
+Une candidature n'a ni `PUT` ni `DELETE` : c'est un choix métier. Une candidature déposée ne se modifie pas et ne s'efface pas, elle **change de statut** (EN_ATTENTE_CANDIDAT puis EN_ATTENTE_PLACE, ensuite ANNULEE ou DEPOSEE → EN_ENTRETIEN → RETENUE ou REFUSEE) et garde ainsi l'historique du recrutement.
 
 Swagger de chaque service : `http://localhost:<port>/swagger-ui.html`.
 
 ## OpenFeign (synchrone) et Kafka (asynchrone)
 
-- **OpenFeign est synchrone** : `service-candidatures` appelle un autre service et attend sa réponse (vérifier qu'une offre accepte la candidature, récupérer le profil d'un candidat avant l'entretien). Resilience4j l'entoure pour ne pas planter quand le service appelé est arrêté : 3 tentatives, puis circuit breaker, puis fallback (réponse 503 claire).
+- **OpenFeign** : consultation du profil avant entretien. Le depot utilise Kafka depuis le TP8.0.
 - **Kafka est asynchrone** : `service-candidatures` publie un événement et continue sans attendre ; les services intéressés le traitent quand ils le reçoivent. L'événement n'est publié **qu'après le commit** de la transaction, pour ne jamais annoncer une candidature qui n'existe pas en base.
 
-Le topic `hireflow.events` reçoit les trois types. Chaque service possède son propre groupe Kafka et lit les messages indépendamment.
+Les entretiens et les embauches utilisent hireflow.events. Les sept topics du depot sont decrits au TP8.0.
 
 ```
                                    ┌─> service-offres  (service-offres)
@@ -93,9 +93,9 @@ candidatures ──> hireflow.events ──┼─> service-talents (service-tale
 
 | Type | Nom | Émetteur → consommateur | Contenu |
 |------|-----|-------------------------|---------|
-| Feign ① | `POST /offers/{id}/eligibility` | candidatures → offres | compétences déclarées → offre ouverte — compétences couvertes — |
+| REST | `POST /offers/{id}/eligibility` | Offres | Verification manuelle des competences |
 | Feign ② | `GET /candidates/by-email/{email}/profile` | candidatures → talents | experienceAnnees, statut, dernier score |
-| Kafka | `application.submitted` | candidatures → talents, notification | applicationId, offerId, candidatEmail, cvUrl, date |
+| Kafka | `candidature.confirmee` | candidatures → talents, notification | applicationId, offerId, candidatEmail, cvUrl, date |
 | Kafka | `interview.completed` | candidatures → offres, talents, notification | applicationId, offerId, candidatEmail, note, avis |
 | Kafka | `application.accepted` | candidatures → offres, talents, notification | applicationId, offerId, candidatEmail, date |
 
@@ -103,7 +103,7 @@ Emails envoyés par `service-notification` :
 
 | Événement | Email |
 |---|---|
-| `application.submitted` | accusé de réception au candidat + alerte aux RH (`rh@hireflow.local`) |
+| `candidature.confirmee` | accusé de réception au candidat + alerte aux RH (`rh@hireflow.local`) |
 | `interview.completed` | note et avis de l'entretien aux RH |
 | `application.accepted` | félicitations au candidat |
 
@@ -152,32 +152,95 @@ docker compose --profile apps down
 
 La branche `main` contient toujours un projet qui compile et démarre. **Personne ne pousse directement sur `main`.**
 
-1. `git checkout main` puis `git pull origin main`.
+1. `git switch jalon/tp7-to-end`.
 2. Créer une branche par fonctionnalité : `git checkout -b feature/<périmètre>-<sujet>`.
 3. Committer avec des messages clairs, puis `git push -u origin feature/...`.
-4. Ouvrir une **pull request vers `main`**, remplir le modèle de PR, et demander la relecture d'**un autre membre**.
-5. Avant la fusion : `./mvnw clean verify` passe et la branche est à jour avec `main`.
-6. Après la fusion, supprimer la branche et repartir de `main` à jour.
+4. Ouvrir une **pull request vers `jalon/tp7-to-end`**, remplir le modèle de PR, et demander la relecture d'**un autre membre**.
+5. Avant la fusion : `./mvnw clean verify` passe et la branche est à jour avec `jalon/tp7-to-end`.
+6. Conserver une branche par TP et repartir du jalon valide.
 
 Yasmine et Abderahman travaillent dans le même module `service-candidatures` : chacun reste dans son package (`application` ou `interview`).
 
-## TP7 — Vérifier Kafka
+Pour ce jalon, creer chaque branche de TP depuis `jalon/tp7-to-end` et y fusionner les cinq commits valides.
 
-Depuis la racine, compiler avec `./mvnw package -DskipTests`. Démarrer Docker Desktop puis lancer `docker compose up -d` pour travailler depuis l'IDE ou
-`docker compose --profile apps up -d --build` pour la démonstration complète.
-Contrôler `docker compose logs kafka-init` et http://localhost:8090 :
-`hireflow.events` et `talents.dlq` ont chacun trois partitions et une réplique.
-La création automatique est désactivée. En cas de paramètres incorrects, corriger le topic avant de relancer les services.
+## TP8.0 - Saga du dépôt de candidature
 
-1. Dans le dossier 5 de la collection Postman via la Gateway (8080), déposer une candidature, planifier puis noter son entretien et retenir le candidat.
-2. Dans Kafka UI, filtrer par clé (applicationId en texte). Vérifier dans la même partition les offsets croissants de
-   `application.submitted`, `interview.completed`, `application.accepted`.
-   Chaque JSON contient eventId (UUID), eventVersion (1), occurredAt (UTC), correlationId (applicationId en texte),
-   eventType, applicationId, offerId, candidatEmail et les champs métier du tableau ci-dessus.
-3. Vérifier l'offre clôturée, le candidat EMBAUCHE et les quatre e-mails (deux au candidat et deux aux RH) dans http://localhost:8025.
-   Sur une autre offre, refuser une candidature après notation (trois e-mails au total pour ce parcours) et vérifier que l'offre reste ouverte.
-4. Redémarrer uniquement Notification et vérifier les offsets de service-notification-group dans Kafka UI.
-   Les bases H2 en mémoire sont réinitialisées au redémarrage, les offsets restent dans Kafka. Le groupe reprend sans renvoyer les anciens e-mails.
-5. Arrêter Kafka après un dépôt, noter un entretien et contrôler le log d'échec après expiration du délai d'envoi,
-   puis relancer Kafka. Le premier envoi peut attendre les métadonnées pendant 60 secondes. Une publication après commit peut être perdue sans Outbox. Une relivraison peut aussi
-   produire des doublons malgré l'idempotence du producteur.
+Depuis la racine, compiler avec `./mvnw clean package` puis lancer
+`docker compose --profile apps up -d --build`. Attendre le démarrage des services dans
+[Eureka](http://localhost:8761). Depuis l'IDE, lancer `docker compose up -d` et conserver
+l'ordre de démarrage ci-dessus. Les données H2 persistent dans les volumes db-*.
+Une table demo_chargee initialise chaque jeu de données une seule fois.
+
+### Demonstration par la Gateway
+
+Utiliser la collection Postman ou cet exemple Git Bash avec une offre neuve ou l'offre 1.
+
+```bash
+curl -i http://localhost:8080/applications -H 'Content-Type: application/json' -H 'idempotencyKey: tp8-depot-01' -d '{"offerId":1,"candidatEmail":"saga8@example.org","competences":[{"nom":"Java","niveau":5},{"nom":"Spring Boot","niveau":4}]}'
+```
+
+Le POST renvoie 202 et Location. Consulter `GET /applications/{id}` jusqu'a DEPOSEE ou
+ANNULEE (champ motif). Deux dépôts identiques avec la même clé renvoient le même id.
+Une autre demande avec cette clé ou un doublon offre/email renvoie 409.
+Le pipeline affiche EN_ATTENTE_CANDIDAT puis EN_ATTENTE_PLACE. Seule une candidature
+DEPOSEE peut commencer les entretiens. La decision RH REFUSEE est distincte de l'annulation.
+Une offre accepte un quota entier positif ou nul au POST, par defaut 3.
+Vérifier placesDisponibles via GET /offers/{id}.
+
+### Suivre les messages
+
+Dans [Kafka UI](http://localhost:8090), clé = applicationId. Le module contrat-event porte
+eventId, eventVersion (1), occurredAt (UTC), correlationId (idempotencyKey),
+causationId (eventId parent, null au depart) et payload. Chaque service ne modifie que sa base.
+
+| Topic | Producteur | Effet |
+|---|---|---|
+| candidature.creee | Candidatures | Talents cherche ou cree le profil |
+| candidature.candidat.valide | Talents | Candidatures attend la place, Offres controle les compétences et le quota |
+| candidature.candidat.refuse | Talents | Candidatures annule |
+| candidature.place.reservee | Offres | Candidatures confirme même si le resultat arrive avant la validation |
+| candidature.place.refusee | Offres | Candidatures annule avec motif |
+| candidature.confirmee | Candidatures | Talents avance et Notification envoie les deux mails de dépôt |
+| candidature.annulee | Candidatures | Offres restitue une place acquise une seule fois, Candidatures ne republie rien |
+
+Les entretiens et embauches restent sur hireflow.events. La clé preserve l'ordre dans
+une partition d'un topic. Les groupes de consommateurs reprennent leurs offsets au redemarrage.
+Apres trois essais espaces de 1 s, consulter les logs ERROR avec topic, partition, offset et eventId.
+
+### Validation et compensation
+
+- Nominal : vérifier DEPOSEE, une place de moins, deux messages dans [Mailpit](http://localhost:8025).
+- Changer de clé et d'adresse à chaque essai. Offre 4 sans quota, offre 3 fermée ou offre 1 sans compétences donnent ANNULEE.
+  Avec bloque@hireflow.local, vérifier PROFIL_BLOQUE et aucun evenement place pour cette candidature.
+- T1 : redemarrer service-offres, recopier dans Kafka UI la clé et le JSON de candidature.candidat.valide
+  sur le même topic. Le compteur et la réservation restent identiques.
+- Test 4 : copier candidature.confirmee et publier sur candidature.annulee avec la même clé,
+  un nouvel eventId UUID, causationId egal a l'ancien eventId, occurredAt UTC actualise,
+  payload.statut ANNULEE et motif RETRAIT. Rejouer ce JSON : une seule restitution.
+- Pour tester la concurrence, créer une offre avec quota 1 et déposer simultanement deux
+  dossiers valides distincts. Une seule place est acquise.
+- T3 : `docker compose --profile apps stop service-notification`, déposer, vérifier DEPOSEE,
+  puis `docker compose --profile apps start service-notification`. Vérifier le rattrapage.
+- T4 : `docker compose stop kafka`, déposer, vérifier 202, EN_ATTENTE_CANDIDAT et ERROR après expiration.
+  Relancer avec `docker compose start kafka`. La publication après commit peut etre perdue.
+  L'Outbox est prevue au TP8.1.
+
+Dans chaque console H2, utiliser l'URL spring.datasource.url de config-repo, utilisateur sa, mot de passe vide.
+
+```sql
+-- Candidatures
+SELECT id, statut, motif, idempotency_key FROM application ORDER BY id DESC;
+-- Offres
+SELECT id, places_disponibles FROM job_offer;
+SELECT application_id, offer_id, etat FROM reservation;
+-- Notification
+SELECT application_id, destinataire, type FROM notification;
+```
+
+Sur une pile TP7 existante, conserver les groupes de consommateurs de hireflow.events pour
+reprendre leurs offsets et ne pas renvoyer les anciens courriels. Le service de candidatures
+dispose de son propre groupe v80 pour les reponses de la Saga. Le demarrage a froid
+peut prendre plusieurs minutes. Attendre les affectations de partitions dans les logs.
+
+Les deux tests SagaTest couvrent les transitions conditionnelles, le rejeu, la concurrence,
+les refus et la compensation. La commande de validation est \`./mvnw clean verify\`.

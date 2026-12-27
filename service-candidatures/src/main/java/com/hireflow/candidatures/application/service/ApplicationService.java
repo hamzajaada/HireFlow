@@ -1,8 +1,5 @@
 package com.hireflow.candidatures.application.service;
 
-import com.hireflow.candidatures.application.client.EligibilityRequest;
-import com.hireflow.candidatures.application.client.EligibilityResponse;
-import com.hireflow.candidatures.application.client.OffreClient;
 import com.hireflow.candidatures.application.dto.ApplicationCard;
 import com.hireflow.candidatures.application.dto.ApplicationRequest;
 import com.hireflow.candidatures.application.dto.ApplicationResponse;
@@ -12,9 +9,10 @@ import com.hireflow.candidatures.application.enums.ApplicationStatus;
 import com.hireflow.candidatures.application.messaging.ApplicationEventProducer;
 import com.hireflow.candidatures.application.repository.ApplicationRepository;
 import com.hireflow.candidatures.common.BusinessException;
-import com.hireflow.candidatures.common.RejectedApplicationException;
 import com.hireflow.candidatures.common.ResourceNotFoundException;
 import com.hireflow.candidatures.common.StatusChange;
+import com.hireflow.contrat.candidatures.CandidatureCreeeEvent;
+import com.hireflow.candidatures.saga.CandidatureMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -26,7 +24,6 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -34,40 +31,50 @@ import java.util.stream.Collectors;
 public class ApplicationService {
 
     private final ApplicationRepository applications;
-    private final OffreClient offreClient;                  // le vrai Feign, ou OffreClientFake avec le profil "fake"
+    private final com.hireflow.candidatures.saga.SagaPublisher saga;
     private final ApplicationEventProducer events;          // Kafka (sprint 2)
     private final ApplicationEventPublisher springEvents;   // fourni par Spring : pour le temps réel d'Abderahman
 
-    /** Dépôt : RG1 à RG5. */
-    public ApplicationResponse deposer(ApplicationRequest req) {
-        if (applications.existsByOfferIdAndCandidatEmailIgnoreCase(req.offerId(), req.candidatEmail())) {
-            throw new BusinessException("Ce candidat a déjà postulé à l'offre " + req.offerId());
+    private static String fingerprint(ApplicationRequest req) {
+        try {
+            var json = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsBytes(req);
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(json));
+        } catch (java.security.NoSuchAlgorithmException | com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException(e);
         }
+    }
 
-        List<DeclaredSkill> competences = req.competences() == null ? List.of() : req.competences();
-        EligibilityResponse elig = offreClient.verifier(req.offerId(),
-                new EligibilityRequest(req.candidatEmail(), competences));
-
-        if (!elig.ouverte()) {
-            throw new RejectedApplicationException(
-                    "Candidature refusée : l'offre " + req.offerId() + " n'est pas OUVERTE");
+    private ApplicationResponse replay(Application app, String fingerprint) {
+        if (!fingerprint.equals(app.getEmpreinte())) {
+            throw new BusinessException("Cle deja utilisee pour un autre depot");
         }
-        if (!elig.competencesCouvertes()) {
-            String manquantes = elig.competencesManquantes().stream()
-                    .map(m -> m.nom() + " (minimum " + m.niveauMinimum() + ")")
-                    .collect(Collectors.joining(", "));
-            throw new RejectedApplicationException(
-                    "Candidature refusée : compétences insuffisantes : " + manquantes);
-        }
+        return ApplicationResponse.from(app);
+    }
 
-        Application app = applications.save(Application.builder()
-                .offerId(req.offerId())
-                .candidatEmail(req.candidatEmail().trim().toLowerCase())
-                .cvUrl(req.cvUrl())
-                .lettreMotivation(req.lettreMotivation())
-                .date(LocalDate.now())
-                .build());                                  // statut = DEPOSEE par défaut
-        events.applicationSubmitted(app);                   // sprint 2 : prévient Douae
+    @Transactional(readOnly = true)
+    public ApplicationResponse relireDepot(ApplicationRequest req, String key,
+            org.springframework.dao.DataIntegrityViolationException conflict) {
+        var app = applications.findByIdempotencyKey(key).orElseThrow(() -> conflict);
+        return replay(app, fingerprint(req));
+    }
+
+    public ApplicationResponse deposer(ApplicationRequest req, String key) {
+        String fingerprint = fingerprint(req);
+        var existing = applications.findByIdempotencyKey(key);
+        if (existing.isPresent()) {
+            return replay(existing.get(), fingerprint);
+        }
+        String email = req.candidatEmail().trim().toLowerCase(java.util.Locale.ROOT);
+        if (applications.existsByOfferIdAndCandidatEmailIgnoreCase(req.offerId(), email)) {
+            throw new BusinessException("Doublon offre et candidat");
+        }
+        Application app = applications.saveAndFlush(Application.builder()
+                .idempotencyKey(key).empreinte(fingerprint)
+                .statut(ApplicationStatus.EN_ATTENTE_CANDIDAT)
+                .offerId(req.offerId()).candidatEmail(email).cvUrl(req.cvUrl())
+                .lettreMotivation(req.lettreMotivation()).date(LocalDate.now()).build());
+        var payload = CandidatureMapper.snapshot(app, req.competences());
+        saga.publish(CandidatureCreeeEvent.TOPIC, new CandidatureCreeeEvent(key, payload));
         return ApplicationResponse.from(app);
     }
 
@@ -80,7 +87,7 @@ public class ApplicationService {
                 .toList();
     }
 
-    /** Données du Kanban : les 4 colonnes, même vides. */
+    /** Données du Kanban : toutes les colonnes, même vides. */
     @Transactional(readOnly = true)
     public Map<ApplicationStatus, List<ApplicationCard>> pipeline(Long offerId) {
         Map<ApplicationStatus, List<ApplicationCard>> colonnes = new EnumMap<>(ApplicationStatus.class);

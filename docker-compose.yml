@@ -30,7 +30,7 @@ services:
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
     healthcheck:
-      test: ["CMD", "/opt/kafka/bin/kafka-broker-api-versions.sh", "--bootstrap-server", "localhost:9092"]
+      test: ["CMD", "/bin/bash", "-c", "exec 3<>/dev/tcp/localhost/29092"]
       interval: 5s
       timeout: 10s
       retries: 15
@@ -42,7 +42,7 @@ services:
     entrypoint: ["/bin/bash", "-ec"]
     command:
       - |
-        for topic in hireflow.events talents.dlq; do
+        for topic in hireflow.events talents.dlq candidature.creee candidature.candidat.valide candidature.candidat.refuse candidature.place.reservee candidature.place.refusee candidature.confirmee candidature.annulee; do
           cli=/opt/kafka/bin/kafka-topics.sh
           "$$cli" --bootstrap-server kafka:29092 --create --if-not-exists --topic "$$topic" --partitions 3 --replication-factor 1
           description=$$("$$cli" --bootstrap-server kafka:29092 --describe --topic "$$topic")
@@ -72,6 +72,11 @@ services:
     <<: *app
     build: { context: ., args: { MODULE: config-server } }
     ports: ["8888:8888"]
+    healthcheck:
+      test: ["CMD", "/bin/bash", "-ec", "exec 3<>/dev/tcp/localhost/8888"]
+      interval: 5s
+      timeout: 5s
+      retries: 36
     environment:
       CONFIG_REPO_PATH: file:/config-repo/
     volumes:
@@ -90,40 +95,50 @@ services:
 
   service-offres:
     <<: *app
+    volumes: ["db-offres:/app/data"]
     build: { context: ., args: { MODULE: service-offres } }
     ports: ["8081:8081"]
     depends_on:
-      config-server: { condition: service_started }
+      config-server: { condition: service_healthy }
       service-registry: { condition: service_started }
       kafka-init: { condition: service_completed_successfully }
 
   service-candidatures:
     <<: *app
+    volumes: ["db-candidatures:/app/data"]
     build: { context: ., args: { MODULE: service-candidatures } }
     ports: ["8082:8082"]
     depends_on:
-      config-server: { condition: service_started }
+      config-server: { condition: service_healthy }
       service-registry: { condition: service_started }
       kafka-init: { condition: service_completed_successfully }
 
   service-talents:
     <<: *app
+    volumes: ["db-talents:/app/data"]
     build: { context: ., args: { MODULE: service-talents } }
     ports: ["8083:8083"]
     depends_on:
-      config-server: { condition: service_started }
+      config-server: { condition: service_healthy }
       service-registry: { condition: service_started }
       kafka-init: { condition: service_completed_successfully }
 
   service-notification:
     <<: *app
+    volumes: ["db-notification:/app/data"]
     build: { context: ., args: { MODULE: service-notification } }
     ports: ["8084:8084"]
     depends_on:
-      config-server: { condition: service_started }
+      config-server: { condition: service_healthy }
       service-registry: { condition: service_started }
       kafka-init: { condition: service_completed_successfully }
       mailpit: { condition: service_started }
     environment:
       <<: *env
       MAIL_HOST: mailpit           # le nom du conteneur, pas localhost
+
+volumes:
+  db-candidatures:
+  db-offres:
+  db-talents:
+  db-notification:
