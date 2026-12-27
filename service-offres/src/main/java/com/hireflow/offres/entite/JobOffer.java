@@ -19,6 +19,13 @@ public class JobOffer {
     private Long id;
     @Column(nullable = false)
     private String intitule;
+    @Builder.Default
+    @Column(nullable = false, columnDefinition = "integer default 3")
+    private Integer placesDisponibles = 3;
+
+    @Version
+    @Column(columnDefinition = "bigint default 0")
+    private Long version;
     private String departement;
     private BigDecimal salaireMax;
     private LocalDate datePublication;

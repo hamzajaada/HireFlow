@@ -89,6 +89,14 @@ public class CandidateService {
 
     /** RG5 : appelé par Kafka. Trouve le candidat par email, ou le crée avec un nom provisoire. */
     public Candidate creerOuMettreAJour(String email) {
+        Candidate c = profilDepot(email);
+        if (c.getStatut() != CandidateStatus.BLOQUE) {
+            avancer(c, CandidateStatus.EN_PROCESSUS);
+        }
+        return c;
+    }
+
+    public Candidate profilDepot(String email) {
         if (email == null || !EMAIL_VALIDE.matcher(email).matches()) {   // message mal formé : on n'enregistre rien
             throw new IllegalArgumentException("Email invalide reçu par Kafka : " + email);
         }
@@ -99,7 +107,6 @@ public class CandidateService {
                     .email(email.toLowerCase())
                     .build());
         });
-        avancer(c, CandidateStatus.EN_PROCESSUS);
         return c;
     }
 

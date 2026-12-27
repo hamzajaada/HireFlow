@@ -43,7 +43,7 @@ class JobOfferControllerTest {
     @Test
     void progress_renvoieLAvancement() throws Exception {                 // RG8, GET /offers/{id}/progress
         when(service.findById(1L)).thenReturn(new JobOfferResponse(1L, "Développeur Java", "IT", null, null,
-                OfferStatus.OUVERTE, 2, 14.0, List.of()));
+                OfferStatus.OUVERTE, 2, 14.0, List.of(), 3));
         mvc.perform(get("/offers/1/progress"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.offerId").value(1))

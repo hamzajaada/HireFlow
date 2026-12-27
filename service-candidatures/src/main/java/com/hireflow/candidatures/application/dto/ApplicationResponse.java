@@ -6,10 +6,10 @@ import com.hireflow.candidatures.application.enums.ApplicationStatus;
 import java.time.LocalDate;
 
 public record ApplicationResponse(Long id, Long offerId, String candidatEmail, String cvUrl,
-                                  String lettreMotivation, LocalDate date, ApplicationStatus statut) {
+                                  String lettreMotivation, LocalDate date, ApplicationStatus statut, String motif) {
 
     public static ApplicationResponse from(Application a) {
         return new ApplicationResponse(a.getId(), a.getOfferId(), a.getCandidatEmail(), a.getCvUrl(),
-                a.getLettreMotivation(), a.getDate(), a.getStatut());
+                a.getLettreMotivation(), a.getDate(), a.getStatut(), a.getMotif());
     }
 }

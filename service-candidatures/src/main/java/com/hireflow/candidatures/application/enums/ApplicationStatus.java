@@ -5,5 +5,5 @@ package com.hireflow.candidatures.application.enums;
  * Le statut n'avance que dans un sens.
  */
 public enum ApplicationStatus {
-    DEPOSEE, EN_ENTRETIEN, RETENUE, REFUSEE
+    EN_ATTENTE_CANDIDAT, EN_ATTENTE_PLACE, ANNULEE, DEPOSEE, EN_ENTRETIEN, RETENUE, REFUSEE
 }

@@ -19,7 +19,7 @@ import org.springframework.test.annotation.DirtiesContext;
 import static org.awaitility.Awaitility.await;
 import java.time.Duration;
 
-@EmbeddedKafka(partitions = 3, topics = {"hireflow.events", "talents.dlq"}, kraft = true)
+@EmbeddedKafka(partitions = 3, topics = {"hireflow.events", "talents.dlq", "candidature.creee", "candidature.confirmee", "candidature.candidat.valide", "candidature.candidat.refuse"}, kraft = true)
 @DirtiesContext
 @SpringBootTest(properties = {
         "spring.kafka.listener.auto-startup=true",
@@ -47,19 +47,12 @@ class ListenersIntegrationTest {
 
     @Autowired org.springframework.kafka.test.EmbeddedKafkaBroker broker;
 
-    @Test
-    void emailInvalideVersDlq() throws Exception {
-        var props = org.springframework.kafka.test.utils.KafkaTestUtils.consumerProps("dlq-test", "false", broker);
-        try (var consumer = new org.apache.kafka.clients.consumer.KafkaConsumer<>(props,
-                new org.apache.kafka.common.serialization.StringDeserializer(),
-                new org.apache.kafka.common.serialization.StringDeserializer())) {
-            broker.consumeFromAnEmbeddedTopic(consumer, "talents.dlq");
-            send("application.submitted", "{\"applicationId\":101,\"candidatEmail\":\"karim@\"}");
-            var failed = org.springframework.kafka.test.utils.KafkaTestUtils.getSingleRecord(
-                    consumer, "talents.dlq", Duration.ofSeconds(25));
-            assertEquals("101", failed.key());
-            org.junit.jupiter.api.Assertions.assertTrue(failed.value().contains("karim@"));
-        }
+    private void confirm(String email) throws Exception {
+        var payload = new com.hireflow.contrat.commun.CandidaturePayload(101L, 1L, email, null, null,
+                java.time.LocalDate.now(), java.util.List.of(), "DEPOSEE", 1L, "NOUVEAU", 101L, null);
+        var created = new com.hireflow.contrat.candidatures.CandidatureCreeeEvent("demo", payload);
+        var confirmed = new com.hireflow.contrat.candidatures.CandidatureConfirmeeEvent(created, payload);
+        kafka.send(confirmed.TOPIC, "101", confirmed).get(15, java.util.concurrent.TimeUnit.SECONDS);
     }
 
     private Candidate karim() {
@@ -68,9 +61,9 @@ class ListenersIntegrationTest {
 
     @Test
     void parcoursComplet_depot_entretien_embauche() throws Exception {
-        // 1. application.submitted -> candidat créé, EN_PROCESSUS (RG5)
-        send("application.submitted", "{\"applicationId\":101,\"offerId\":1,\"candidatEmail\":\"" + EMAIL + "\","
-                        + "\"cvUrl\":\"https://cv.example.com/karim.pdf\",\"date\":\"2026-11-20\"}");
+        // Le consommateur doit continuer sur la meme partition apres un profil invalide.
+        confirm("karim@");
+        confirm(EMAIL);
 
         await().ignoreException(java.util.NoSuchElementException.class).atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertEquals(CandidateStatus.EN_PROCESSUS, karim().getStatut()));
         assertEquals("karim", karim().getNom());

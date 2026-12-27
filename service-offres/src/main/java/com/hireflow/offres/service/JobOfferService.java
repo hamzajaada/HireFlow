@@ -26,6 +26,7 @@ public class JobOfferService {
     public JobOfferResponse create(JobOfferRequest req) {
         JobOffer offer = JobOffer.builder()
                 .intitule(req.intitule())
+                .placesDisponibles(req.quota() == null ? 3 : req.quota())
                 .departement(req.departement())
                 .salaireMax(req.salaireMax())
                 .datePublication(req.datePublication() != null ? req.datePublication() :

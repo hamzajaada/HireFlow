@@ -14,5 +14,5 @@ public record ApplicationRequest(
         @NotBlank @Email String candidatEmail,
         String cvUrl,
         @Size(max = 4000) String lettreMotivation,
-        @Valid List<DeclaredSkill> competences) {
+        @Valid List<@NotNull DeclaredSkill> competences) {
 }

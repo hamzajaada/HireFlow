@@ -13,6 +13,20 @@ import org.springframework.stereotype.Component;
 public class NotificationListener {
 
     private final NotificationService service;
+    private final com.hireflow.notification.repository.NotificationRepository notifications;
+
+    @org.springframework.kafka.annotation.KafkaListener(
+            topics = com.hireflow.contrat.candidatures.CandidatureConfirmeeEvent.TOPIC,
+            containerFactory = "sagaFactory")
+    @org.springframework.transaction.annotation.Transactional
+    public void confirm(com.hireflow.contrat.candidatures.CandidatureConfirmeeEvent event) {
+        var p = event.payload();
+        if (!notifications.existsByApplicationIdAndType(p.applicationId(),
+                com.hireflow.notification.enums.TypeNotification.CANDIDATURE_RECUE)) {
+            onApplicationSubmitted(new ApplicationSubmittedEvent(p.applicationId(), p.offerId(),
+                    p.candidatEmail(), p.cvUrl(), p.date()));
+        }
+    }
 
     public void onApplicationSubmitted(ApplicationSubmittedEvent e) {
         service.candidatureRecue(e);
