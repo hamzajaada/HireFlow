@@ -35,6 +35,7 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class ApplicationServiceTest {
 
+    @Mock com.hireflow.candidatures.lecture.CandidatureVueRepository vues;
     @Mock ApplicationRepository applications;
     @Mock OffreClient offreClient;
     @Mock ApplicationEventPublisher springEvents;

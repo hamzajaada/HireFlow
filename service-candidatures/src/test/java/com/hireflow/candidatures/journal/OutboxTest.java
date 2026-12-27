@@ -20,6 +20,7 @@ import static org.mockito.Mockito.*;
 
 @SpringBootTest(properties = {"app.outbox.min-age-ms=0", "app.outbox.interval-ms=3600000"})
 class OutboxTest {
+    @Autowired com.hireflow.candidatures.lecture.CandidatureVueRepository vues;
     @Autowired ApplicationService service;
     @Autowired ApplicationRepository applications;
     @Autowired OutboxEventRepository rows;
@@ -33,12 +34,14 @@ class OutboxTest {
         var key = "tp81-test";
         var tx = new TransactionTemplate(transactions);
         tx.executeWithoutResult(status -> {
-            service.deposer(request, key);
+            var depot = service.deposer(request, key);
+            assertTrue(vues.existsById(depot.id()));
             assertEquals(1, rows.count());
             verify(kafka, never()).send(anyString(), anyString(), anyString());
             status.setRollbackOnly();
         });
         assertTrue(applications.findByIdempotencyKey(key).isEmpty());
+        assertEquals(0, vues.count());
         assertEquals(0, rows.count());
         verify(kafka, never()).send(anyString(), anyString(), anyString());
 

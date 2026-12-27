@@ -31,7 +31,7 @@ public class PlacesSaga {
         var p = event.payload();
         var offer = offers.lockOffer(p.offerId()).orElse(null);
         if (offer == null) {
-            reject(event, "OFFRE_INCONNUE");
+            reject(event, null, "OFFRE_INCONNUE");
             return;
         }
         if (reservations.existsById(p.applicationId())) {
@@ -41,22 +41,22 @@ public class PlacesSaga {
         var skills = p.competences().stream().map(c -> new CandidateSkill(c.nom(), c.niveau())).toList();
         var result = eligibility.verifier(p.offerId(), new EligibilityRequest(p.candidatEmail(), skills));
         if (!result.ouverte()) {
-            reject(event, "OFFRE_FERMEE");
+            reject(event, offer.getIntitule(), "OFFRE_FERMEE");
         } else if (!result.eligible()) {
-            reject(event, "COMPETENCES_INSUFFISANTES");
+            reject(event, offer.getIntitule(), "COMPETENCES_INSUFFISANTES");
         } else if (offer.getPlacesDisponibles() <= 0) {
-            reject(event, "QUOTA_EPUISE");
+            reject(event, offer.getIntitule(), "QUOTA_EPUISE");
         } else {
             offer.setPlacesDisponibles(offer.getPlacesDisponibles() - 1);
             reservations.save(new Reservation(p.applicationId(), p.offerId(), event.correlationId(), "ACQUISE"));
             publisher.publish(PlaceReserveeEvent.TOPIC, new PlaceReserveeEvent(event,
-                    p.resultat("EN_ATTENTE_PLACE", p.applicationId(), null)));
+                    p.enrichi(p.candidatNom(), offer.getIntitule()).resultat("EN_ATTENTE_PLACE", p.applicationId(), null)));
         }
     }
 
-    private void reject(CandidatValideEvent event, String reason) {
+    private void reject(CandidatValideEvent event, String intitule, String reason) {
         publisher.publish(PlaceRefuseeEvent.TOPIC, new PlaceRefuseeEvent(event,
-                event.payload().resultat("EN_ATTENTE_PLACE", null, reason)));
+                event.payload().enrichi(event.payload().candidatNom(), intitule).resultat("EN_ATTENTE_PLACE", null, reason)));
     }
 
     @Transactional

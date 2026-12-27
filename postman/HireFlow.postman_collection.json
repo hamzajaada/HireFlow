@@ -72,6 +72,101 @@
   ],
   "item": [
     {
+      "name": "TP8.2 CQRS",
+      "item": [
+        {
+          "name": "Depot nominal",
+          "request": {
+            "method": "POST",
+            "url": "{{gw}}/applications",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "idempotencyKey",
+                "value": "tp82-{{tp82Email}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"offerId\": 1, \"candidatEmail\": \"{{tp82Email}}\", \"competences\": [{\"nom\": \"Java\", \"niveau\": 5}, {\"nom\": \"Spring Boot\", \"niveau\": 4}]}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(202);",
+                  "pm.collectionVariables.set('tp82Id', pm.response.json().id);",
+                  "pm.collectionVariables.set('tp82Essai', 0);"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('tp82Email', 'cqrs'+Date.now()+'@example.org');"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Attendre la projection",
+          "request": {
+            "method": "GET",
+            "url": "{{gw}}/applications/{{tp82Id}}/detail"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(200);",
+                  "const v = pm.response.json();",
+                  "const n = Number(pm.collectionVariables.get('tp82Essai')) + 1;",
+                  "pm.collectionVariables.set('tp82Essai', n);",
+                  "if (v.statutDepot.startsWith('EN_ATTENTE') && n < 30) {",
+                  "    pm.execution.setNextRequest(pm.info.requestName);",
+                  "} else {",
+                  "    pm.expect(v.statutDepot).to.eql('DEPOSEE');",
+                  "    pm.expect(v.offreIntitule).to.be.ok;",
+                  "    pm.expect(v.competences).to.have.lengthOf(2);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lecture voisins arretes",
+          "request": {
+            "method": "GET",
+            "url": "{{gw}}/applications/{{tp82Id}}/detail"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(200);",
+                  "pm.expect(pm.response.json().offreIntitule).to.be.ok;"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "0. Infrastructure",
       "description": "Vérifier que l'infra tourne avant tout le reste.",
       "item": [

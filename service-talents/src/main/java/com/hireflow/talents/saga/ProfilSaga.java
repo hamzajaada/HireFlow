@@ -30,7 +30,7 @@ public class ProfilSaga {
             publisher.publish(CandidatRefuseEvent.TOPIC, new CandidatRefuseEvent(event,
                     profile.resultat(p.statut(), null, "PROFIL_BLOQUE")));
         } else {
-            publisher.publish(CandidatValideEvent.TOPIC, new CandidatValideEvent(event, profile));
+            publisher.publish(CandidatValideEvent.TOPIC, new CandidatValideEvent(event, profile.enrichi(candidate.getNom(), null)));
         }
     }
 
