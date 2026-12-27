@@ -11,12 +11,21 @@ import java.util.UUID;
 public class OutboxWriter {
     private final ObjectMapper mapper;
     private final OutboxEventRepository events;
+    private final OutboxSender sender;
 
     @Transactional(propagation = Propagation.MANDATORY)
     public OutboxEvent append(UUID id, String topic, String key, Object event) {
         try {
             var row = new OutboxEvent(id, key, topic, mapper.writeValueAsString(event));
-            return events.saveAndFlush(row);
+            events.saveAndFlush(row);
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            sender.send(row);
+                        }
+                    });
+            return row;
         } catch (JsonProcessingException error) {
             throw new IllegalArgumentException("Evenement non serialisable " + id, error);
         }

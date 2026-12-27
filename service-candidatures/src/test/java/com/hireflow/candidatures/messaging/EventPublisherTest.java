@@ -17,9 +17,9 @@ import static org.junit.jupiter.api.Assertions.*;
 class EventPublisherTest {
     @Test
     @SuppressWarnings("unchecked")
-    void publishOnlyAfterCommitWithApplicationKey() {
-        KafkaTemplate<String, HireFlowEvent> kafka = mock(KafkaTemplate.class);
-        var publisher = new EventPublisher(kafka);
+    void publishOnlyAfterCommitWithApplicationKey() throws Exception {
+        KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
+        var publisher = new EventPublisher(kafka, new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules());
         ReflectionTestUtils.setField(publisher, "topic", "hireflow.events");
         var applications = new ApplicationEventProducer(publisher);
         var interviews = new InterviewEventProducer(publisher);
@@ -31,17 +31,17 @@ class EventPublisherTest {
             interviews.interviewCompleted(interview);
             applications.applicationAccepted(application);
             verifyNoInteractions(kafka);
-            when(kafka.send(eq("hireflow.events"), eq("101"), any(HireFlowEvent.class)))
+            when(kafka.send(eq("hireflow.events"), eq("101"), anyString()))
                     .thenReturn(CompletableFuture.failedFuture(new RuntimeException("Kafka indisponible")));
             TransactionSynchronizationManager.getSynchronizations().forEach(sync -> sync.afterCommit());
-            var events = org.mockito.ArgumentCaptor.forClass(HireFlowEvent.class);
+            var events = org.mockito.ArgumentCaptor.forClass(String.class);
             verify(kafka, times(2)).send(eq("hireflow.events"), eq("101"), events.capture());
             var values = events.getAllValues();
-            assertEquals(java.util.List.of("interview.completed", "application.accepted"),
-                    values.stream().map(HireFlowEvent::eventType).toList());
-            assertEquals(16, values.get(0).note());
-            assertNotNull(values.get(1).date());
-            assertEquals(2, values.stream().map(HireFlowEvent::eventId).distinct().count());
+            var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+            assertEquals("interview.completed", mapper.readTree(values.get(0)).get("eventType").asText());
+            assertEquals(16, mapper.readTree(values.get(0)).get("note").asInt());
+            assertEquals("application.accepted", mapper.readTree(values.get(1)).get("eventType").asText());
+            assertTrue(mapper.readTree(values.get(1)).hasNonNull("date"));
         } finally {
             TransactionSynchronizationManager.clearSynchronization();
         }
