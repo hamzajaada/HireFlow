@@ -20,7 +20,7 @@ import java.util.List;
 /**
  * Transforme chaque événement métier en email, envoyé au serveur SMTP (Mailpit en local),
  * puis garde une trace en base. Si le SMTP échoue, l'exception remonte au listener :
- * Spring AMQP réessaie (3 tentatives, cf. config-repo), puis rejette le message.
+ * Spring Kafka réessaie (3 tentatives, cf. KafkaConfig), puis rejette le message.
  */
 @Service
 @RequiredArgsConstructor

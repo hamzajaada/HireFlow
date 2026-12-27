@@ -5,7 +5,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 /**
  * Service de notification découplé (V5) : il n'est appelé par personne.
- * Il écoute les 3 événements RabbitMQ de l'exchange hireflow.events et prévient les personnes concernées.
+ * Il écoute les 3 événements Kafka du topic hireflow.events et prévient les personnes concernées.
  */
 @SpringBootApplication
 public class

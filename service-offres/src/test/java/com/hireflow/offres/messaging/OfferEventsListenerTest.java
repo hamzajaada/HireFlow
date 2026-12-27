@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 
-/** Le listener ne fait que passer le message au service. Pas besoin de RabbitMQ pour le tester. */
+/** Le listener ne fait que passer le message au service. Pas besoin de Kafka pour le tester. */
 @ExtendWith(MockitoExtension.class)
 class OfferEventsListenerTest {
 

@@ -45,7 +45,7 @@ class CandidateServiceTest {
     }
 
     @Test
-    void rabbit_candidatInconnu_creeAvecNomProvisoire() {
+    void kafka_candidatInconnu_creeAvecNomProvisoire() {
         when(candidates.findByEmailIgnoreCase("youssef@email.com")).thenReturn(Optional.empty());
         when(candidates.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
@@ -56,7 +56,7 @@ class CandidateServiceTest {
     }
 
     @Test
-    void rabbit_candidatConnu_pasDeDoublon() {
+    void kafka_candidatConnu_pasDeDoublon() {
         when(candidates.findByEmailIgnoreCase("amine@email.com")).thenReturn(Optional.of(amine(CandidateStatus.NOUVEAU)));
 
         Candidate c = service.creerOuMettreAJour("amine@email.com");
@@ -67,13 +67,13 @@ class CandidateServiceTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"nadia.email.com", "nadia@", "@email.com", "nadia@email", "nadia @email.com", "nadia@@email.com", ""})
-    void rabbit_emailMalForme_refuseSansRienEnregistrer(String email) {
+    void kafka_emailMalForme_refuseSansRienEnregistrer(String email) {
         assertThrows(IllegalArgumentException.class, () -> service.creerOuMettreAJour(email));
         verifyNoInteractions(candidates);
     }
 
     @Test
-    void rabbit_emailAbsent_refuseSansRienEnregistrer() {
+    void kafka_emailAbsent_refuseSansRienEnregistrer() {
         assertThrows(IllegalArgumentException.class, () -> service.creerOuMettreAJour(null));
         verifyNoInteractions(candidates);
     }

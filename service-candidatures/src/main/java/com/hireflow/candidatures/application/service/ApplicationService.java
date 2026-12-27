@@ -35,7 +35,7 @@ public class ApplicationService {
 
     private final ApplicationRepository applications;
     private final OffreClient offreClient;                  // le vrai Feign, ou OffreClientFake avec le profil "fake"
-    private final ApplicationEventProducer events;          // RabbitMQ (sprint 2)
+    private final ApplicationEventProducer events;          // Kafka (sprint 2)
     private final ApplicationEventPublisher springEvents;   // fourni par Spring : pour le temps réel d'Abderahman
 
     /** Dépôt : RG1 à RG5. */

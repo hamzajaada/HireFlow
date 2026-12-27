@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "caa33bf2-2708-437a-b829-550247a47d16",
     "name": "Hire-Flow",
-    "description": "Collection de l'équipe Hire-Flow (Hamza, Douae, Yasmine, Abderahman). Toutes les requêtes passent par la Gateway {{gw}}.\n\nPrérequis : RabbitMQ et Mailpit (docker compose up -d), Config Server, Eureka, Gateway, puis les 4 services SANS profil fake.\n\nLes dossiers 1 à 4 se lancent dans l'ordre ; le dossier 5 est le scénario de démo ; le dossier 6 vérifie les notifications et les emails.",
+    "description": "Collection de l'équipe Hire-Flow (Hamza, Douae, Yasmine, Abderahman). Toutes les requêtes passent par la Gateway {{gw}}.\n\nPrérequis : Kafka et Mailpit (docker compose up -d), Config Server, Eureka, Gateway, puis les 4 services SANS profil fake.\n\nLes dossiers 1 à 4 se lancent dans l'ordre ; le dossier 5 est le scénario de démo ; le dossier 6 vérifie les notifications et les emails.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "event": [
@@ -1078,7 +1078,7 @@
           ]
         },
         {
-          "name": "Le candidat a été créé chez Talents (RabbitMQ)",
+          "name": "Le candidat a été créé chez Talents (Kafka)",
           "request": {
             "method": "GET",
             "header": [],
@@ -1708,7 +1708,7 @@
           ]
         },
         {
-          "name": "② Le candidat dépose sa candidature (Feign ① + RabbitMQ submitted)",
+          "name": "② Le candidat dépose sa candidature (Feign ① + Kafka submitted)",
           "request": {
             "method": "POST",
             "header": [
@@ -1743,7 +1743,7 @@
           ]
         },
         {
-          "name": "③ Le profil est créé chez Talents (RabbitMQ)",
+          "name": "③ Le profil est créé chez Talents (Kafka)",
           "request": {
             "method": "GET",
             "header": [],
@@ -1807,7 +1807,7 @@
           ]
         },
         {
-          "name": "⑤ L'évaluateur note l'entretien (RabbitMQ completed)",
+          "name": "⑤ L'évaluateur note l'entretien (Kafka completed)",
           "request": {
             "method": "PUT",
             "header": [
@@ -1841,7 +1841,7 @@
           ]
         },
         {
-          "name": "⑥ RH retient le candidat (RabbitMQ accepted)",
+          "name": "⑥ RH retient le candidat (Kafka accepted)",
           "request": {
             "method": "PATCH",
             "header": [
@@ -2038,7 +2038,7 @@
             "method": "GET",
             "header": [],
             "url": "{{gw}}/notifications",
-            "description": "Rempli par les événements RabbitMQ des dossiers 3 à 5."
+            "description": "Rempli par les événements Kafka des dossiers 3 à 5."
           },
           "event": [
             {

@@ -7,7 +7,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-/** Ne concerne que les appels HTTP : les erreurs du listener RabbitMQ sont gérées par la politique de reprise. */
+/** Ne concerne que les appels HTTP : les erreurs du listener Kafka sont gérées par la politique de reprise. */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 

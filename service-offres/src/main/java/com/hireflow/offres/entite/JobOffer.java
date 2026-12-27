@@ -26,7 +26,7 @@ public class JobOffer {
     @Column(nullable = false)
     @Builder.Default
     private OfferStatus statut = OfferStatus.OUVERTE;
-    /** Nombre d'entretiens notés pour cette offre (mis à jour par RabbitMQ). */
+    /** Nombre d'entretiens notés pour cette offre (mis à jour par Kafka). */
     @Builder.Default
     private Integer nombreEntretiens = 0;
     /** Moyenne des notes d'entretien sur 20 (null tant qu'aucun entretien n'est noté). */

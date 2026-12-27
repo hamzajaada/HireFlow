@@ -111,7 +111,7 @@ public class CandidateController {
         return screeningTestService.ajouter(id, req);
     }
 
-    @Operation(summary = "Tests d'un candidat", description = "Du plus récent au plus ancien, y compris les entretiens notés reçus par RabbitMQ.")
+    @Operation(summary = "Tests d'un candidat", description = "Du plus récent au plus ancien, y compris les entretiens notés reçus par Kafka.")
     @ApiResponse(responseCode = "200", description = "Liste des tests")
     @ApiResponse(responseCode = "404", description = "Candidat introuvable", content = @Content(schema = @Schema(implementation = ApiError.class)))
     @GetMapping("/{id}/tests")
