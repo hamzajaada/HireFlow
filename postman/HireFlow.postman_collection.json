@@ -434,7 +434,7 @@
               }
             ],
             "url": "{{gw}}/offers/1/eligibility",
-            "description": "Appelé par le Feign ① de Yasmine. Attendu : eligible = true",
+            "description": "Verification manuelle des competences",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"candidatEmail\": \"test@email.com\",\n  \"competences\": [\n    {\n      \"nom\": \"Java\",\n      \"niveau\": 4\n    },\n    {\n      \"nom\": \"Spring Boot\",\n      \"niveau\": 3\n    }\n  ]\n}",
@@ -950,7 +950,7 @@
     },
     {
       "name": "3. Candidatures (Yasmine · service-candidatures)",
-      "description": "À lancer dans l'ordre. Le dépôt appelle le Feign ① vers service-offres.",
+      "description": "Depot 202 puis consultation de la Saga par GET.",
       "item": [
         {
           "name": "Lister les candidatures",
@@ -1033,17 +1033,22 @@
           ]
         },
         {
-          "name": "Déposer une candidature → 201 DEPOSEE",
+          "name": "Déposer une candidature → 202",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "idempotencyKey",
+                "value": "{{$guid}}",
+                "type": "text"
               }
             ],
             "url": "{{gw}}/applications",
-            "description": "Publie aussi application.submitted : service-talents crée le profil du candidat.",
+            "description": "TP8.0 : suivre Location jusqu a DEPOSEE ou ANNULEE avant de planifier un entretien.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"offerId\": 1,\n  \"candidatEmail\": \"{{candEmail}}\",\n  \"cvUrl\": \"https://cv.hireflow.local/cv.pdf\",\n  \"lettreMotivation\": \"Je souhaite rejoindre votre équipe IT.\",\n  \"competences\": [\n    {\n      \"nom\": \"Java\",\n      \"niveau\": 4\n    },\n    {\n      \"nom\": \"Spring Boot\",\n      \"niveau\": 3\n    }\n  ]\n}",
@@ -1060,9 +1065,9 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('HTTP 201', () => pm.expect(pm.response.code).to.be.oneOf([201]));",
-                  "if (pm.response.code < 300) pm.collectionVariables.set('applicationId', pm.response.json().id);",
-                  "pm.test('DEPOSEE', () => pm.expect(pm.response.json().statut).to.eql('DEPOSEE'));"
+                  "pm.response.to.have.status(202);",
+                  "pm.collectionVariables.set('sagaId',pm.response.json().id);",
+                  "if (pm.response.code < 300) pm.collectionVariables.set('applicationId', pm.response.json().id);"
                 ]
               }
             },
@@ -1078,12 +1083,41 @@
           ]
         },
         {
+          "name": "Suivi Kafka - attendre le statut final",
+          "request": {
+            "method": "GET",
+            "url": "{{gw}}/applications/{{sagaId}}",
+            "description": "Relancer ce GET si EN_ATTENTE_CANDIDAT ou EN_ATTENTE_PLACE."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(200);",
+                  "const state = pm.response.json().statut;",
+                  "const count = Number(pm.collectionVariables.get(\"sagaPoll\") || 0);",
+                  "if (state.startsWith(\"EN_ATTENTE_\") && count < 30) {",
+                  "  pm.collectionVariables.set(\"sagaPoll\", count + 1);",
+                  "  pm.execution.setNextRequest(pm.info.requestId);",
+                  "  setTimeout(() => {}, 1000);",
+                  "} else {",
+                  "  pm.collectionVariables.unset(\"sagaPoll\");",
+                  "  pm.expect(state).to.eql(\"DEPOSEE\");",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "Le candidat a été créé chez Talents (Kafka)",
           "request": {
             "method": "GET",
             "header": [],
             "url": "{{gw}}/candidates/by-email/{{candEmail}}",
-            "description": "Preuve que application.submitted est arrivé chez Douae. Si 404, attendre 2 s et relancer."
+            "description": "Preuve que candidature.confirmee est arrivé chez Douae. Si 404, attendre 2 s et relancer."
           },
           "event": [
             {
@@ -1114,10 +1148,15 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "idempotencyKey",
+                "value": "{{$guid}}",
+                "type": "text"
               }
             ],
             "url": "{{gw}}/applications",
-            "description": "",
+            "description": "TP8.0 : suivre Location jusqu a DEPOSEE ou ANNULEE avant de planifier un entretien.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"offerId\": 1,\n  \"candidatEmail\": \"amine@email.com\",\n  \"competences\": [\n    {\n      \"nom\": \"Java\",\n      \"niveau\": 4\n    },\n    {\n      \"nom\": \"Spring Boot\",\n      \"niveau\": 3\n    }\n  ]\n}",
@@ -1141,17 +1180,22 @@
           ]
         },
         {
-          "name": "Compétences insuffisantes (offre 2) → 422",
+          "name": "Compétences insuffisantes (offre 2) → 202",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "idempotencyKey",
+                "value": "{{$guid}}",
+                "type": "text"
               }
             ],
             "url": "{{gw}}/applications",
-            "description": "Le message cite Angular et TypeScript : ce sont les compétences de la base de Hamza (Feign ① réel).",
+            "description": "TP8.0 : suivre Location jusqu a DEPOSEE ou ANNULEE avant de planifier un entretien.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"offerId\": 2,\n  \"candidatEmail\": \"nadia@email.com\",\n  \"competences\": []\n}",
@@ -1168,24 +1212,59 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('HTTP 422', () => pm.expect(pm.response.code).to.be.oneOf([422]));"
+                  "pm.response.to.have.status(202);",
+                  "pm.collectionVariables.set('sagaId',pm.response.json().id);"
                 ]
               }
             }
           ]
         },
         {
-          "name": "Offre POURVUE (offre 3) → 422",
+          "name": "Suivi Kafka - attendre le statut final",
+          "request": {
+            "method": "GET",
+            "url": "{{gw}}/applications/{{sagaId}}",
+            "description": "Relancer ce GET si EN_ATTENTE_CANDIDAT ou EN_ATTENTE_PLACE."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(200);",
+                  "const state = pm.response.json().statut;",
+                  "const count = Number(pm.collectionVariables.get(\"sagaPoll\") || 0);",
+                  "if (state.startsWith(\"EN_ATTENTE_\") && count < 30) {",
+                  "  pm.collectionVariables.set(\"sagaPoll\", count + 1);",
+                  "  pm.execution.setNextRequest(pm.info.requestId);",
+                  "  setTimeout(() => {}, 1000);",
+                  "} else {",
+                  "  pm.collectionVariables.unset(\"sagaPoll\");",
+                  "  pm.expect(state).to.eql(\"ANNULEE\");",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Offre POURVUE (offre 3) → 202",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "idempotencyKey",
+                "value": "{{$guid}}",
+                "type": "text"
               }
             ],
             "url": "{{gw}}/applications",
-            "description": "",
+            "description": "TP8.0 : suivre Location jusqu a DEPOSEE ou ANNULEE avant de planifier un entretien.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"offerId\": 3,\n  \"candidatEmail\": \"nadia@email.com\",\n  \"competences\": [\n    {\n      \"nom\": \"Comptabilite generale\",\n      \"niveau\": 5\n    }\n  ]\n}",
@@ -1202,24 +1281,59 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('HTTP 422', () => pm.expect(pm.response.code).to.be.oneOf([422]));"
+                  "pm.response.to.have.status(202);",
+                  "pm.collectionVariables.set('sagaId',pm.response.json().id);"
                 ]
               }
             }
           ]
         },
         {
-          "name": "Offre inconnue → 404",
+          "name": "Suivi Kafka - attendre le statut final",
+          "request": {
+            "method": "GET",
+            "url": "{{gw}}/applications/{{sagaId}}",
+            "description": "Relancer ce GET si EN_ATTENTE_CANDIDAT ou EN_ATTENTE_PLACE."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(200);",
+                  "const state = pm.response.json().statut;",
+                  "const count = Number(pm.collectionVariables.get(\"sagaPoll\") || 0);",
+                  "if (state.startsWith(\"EN_ATTENTE_\") && count < 30) {",
+                  "  pm.collectionVariables.set(\"sagaPoll\", count + 1);",
+                  "  pm.execution.setNextRequest(pm.info.requestId);",
+                  "  setTimeout(() => {}, 1000);",
+                  "} else {",
+                  "  pm.collectionVariables.unset(\"sagaPoll\");",
+                  "  pm.expect(state).to.eql(\"ANNULEE\");",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Offre inconnue → 202",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "idempotencyKey",
+                "value": "{{$guid}}",
+                "type": "text"
               }
             ],
             "url": "{{gw}}/applications",
-            "description": "",
+            "description": "TP8.0 : suivre Location jusqu a DEPOSEE ou ANNULEE avant de planifier un entretien.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"offerId\": 999,\n  \"candidatEmail\": \"nadia@email.com\",\n  \"competences\": []\n}",
@@ -1236,7 +1350,37 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('HTTP 404', () => pm.expect(pm.response.code).to.be.oneOf([404]));"
+                  "pm.response.to.have.status(202);",
+                  "pm.collectionVariables.set('sagaId',pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Suivi Kafka - attendre le statut final",
+          "request": {
+            "method": "GET",
+            "url": "{{gw}}/applications/{{sagaId}}",
+            "description": "Relancer ce GET si EN_ATTENTE_CANDIDAT ou EN_ATTENTE_PLACE."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(200);",
+                  "const state = pm.response.json().statut;",
+                  "const count = Number(pm.collectionVariables.get(\"sagaPoll\") || 0);",
+                  "if (state.startsWith(\"EN_ATTENTE_\") && count < 30) {",
+                  "  pm.collectionVariables.set(\"sagaPoll\", count + 1);",
+                  "  pm.execution.setNextRequest(pm.info.requestId);",
+                  "  setTimeout(() => {}, 1000);",
+                  "} else {",
+                  "  pm.collectionVariables.unset(\"sagaPoll\");",
+                  "  pm.expect(state).to.eql(\"ANNULEE\");",
+                  "}"
                 ]
               }
             }
@@ -1250,10 +1394,15 @@
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "idempotencyKey",
+                "value": "{{$guid}}",
+                "type": "text"
               }
             ],
             "url": "{{gw}}/applications",
-            "description": "",
+            "description": "TP8.0 : suivre Location jusqu a DEPOSEE ou ANNULEE avant de planifier un entretien.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"offerId\": 1,\n  \"candidatEmail\": \"pas-un-email\"\n}",
@@ -1708,17 +1857,22 @@
           ]
         },
         {
-          "name": "② Le candidat dépose sa candidature (Feign ① + Kafka submitted)",
+          "name": "2 - Depot Kafka asynchrone",
           "request": {
             "method": "POST",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
+              },
+              {
+                "key": "idempotencyKey",
+                "value": "{{$guid}}",
+                "type": "text"
               }
             ],
             "url": "{{gw}}/applications",
-            "description": "",
+            "description": "TP8.0 : suivre Location jusqu a DEPOSEE ou ANNULEE avant de planifier un entretien.",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"offerId\": {{demoOfferId}},\n  \"candidatEmail\": \"{{demoEmail}}\",\n  \"cvUrl\": \"https://cv.hireflow.local/demo.pdf\",\n  \"competences\": [\n    {\n      \"nom\": \"Java\",\n      \"niveau\": 4\n    }\n  ]\n}",
@@ -1735,8 +1889,38 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('HTTP 201', () => pm.expect(pm.response.code).to.be.oneOf([201]));",
+                  "pm.response.to.have.status(202);",
+                  "pm.collectionVariables.set('sagaId',pm.response.json().id);",
                   "if (pm.response.code < 300) pm.collectionVariables.set('demoApplicationId', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Suivi Kafka - attendre le statut final",
+          "request": {
+            "method": "GET",
+            "url": "{{gw}}/applications/{{sagaId}}",
+            "description": "Relancer ce GET si EN_ATTENTE_CANDIDAT ou EN_ATTENTE_PLACE."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(200);",
+                  "const state = pm.response.json().statut;",
+                  "const count = Number(pm.collectionVariables.get(\"sagaPoll\") || 0);",
+                  "if (state.startsWith(\"EN_ATTENTE_\") && count < 30) {",
+                  "  pm.collectionVariables.set(\"sagaPoll\", count + 1);",
+                  "  pm.execution.setNextRequest(pm.info.requestId);",
+                  "  setTimeout(() => {}, 1000);",
+                  "} else {",
+                  "  pm.collectionVariables.unset(\"sagaPoll\");",
+                  "  pm.expect(state).to.eql(\"DEPOSEE\");",
+                  "}"
                 ]
               }
             }
@@ -2068,7 +2252,7 @@
             "method": "GET",
             "header": [],
             "url": "{{gw}}/notifications?destinataire={{demoEmail}}",
-            "description": "Après le dossier 5 : le candidat a reçu l'accusé de réception (application.submitted) et les félicitations (application.accepted)."
+            "description": "Après le dossier 5 : le candidat a reçu l'accusé de réception (candidature.confirmee) et les félicitations (application.accepted)."
           },
           "event": [
             {

@@ -44,14 +44,25 @@ public class ApplicationService {
         }
     }
 
+    private ApplicationResponse replay(Application app, String fingerprint) {
+        if (!fingerprint.equals(app.getEmpreinte())) {
+            throw new BusinessException("Cle deja utilisee pour un autre depot");
+        }
+        return ApplicationResponse.from(app);
+    }
+
+    @Transactional(readOnly = true)
+    public ApplicationResponse relireDepot(ApplicationRequest req, String key,
+            org.springframework.dao.DataIntegrityViolationException conflict) {
+        var app = applications.findByIdempotencyKey(key).orElseThrow(() -> conflict);
+        return replay(app, fingerprint(req));
+    }
+
     public ApplicationResponse deposer(ApplicationRequest req, String key) {
         String fingerprint = fingerprint(req);
         var existing = applications.findByIdempotencyKey(key);
         if (existing.isPresent()) {
-            if (!fingerprint.equals(existing.get().getEmpreinte())) {
-                throw new BusinessException("Cle deja utilisee pour un autre depot");
-            }
-            return ApplicationResponse.from(existing.get());
+            return replay(existing.get(), fingerprint);
         }
         String email = req.candidatEmail().trim().toLowerCase(java.util.Locale.ROOT);
         if (applications.existsByOfferIdAndCandidatEmailIgnoreCase(req.offerId(), email)) {

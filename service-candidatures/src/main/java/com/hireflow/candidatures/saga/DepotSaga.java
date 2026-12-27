@@ -78,4 +78,11 @@ public class DepotSaga {
         }
     }
 
+
+    @KafkaListener(topics = CandidatureAnnuleeEvent.TOPIC, containerFactory = "sagaFactory")
+    @Transactional
+    public void receive(CandidatureAnnuleeEvent event) {
+        // Fait terminal : ne jamais republier l'annulation.
+        transition(event, ANNULEE, EN_ATTENTE_PLACE, DEPOSEE);
+    }
 }

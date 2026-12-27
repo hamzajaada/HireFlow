@@ -14,6 +14,14 @@ public class Reservation {
     private String correlationId;
     private String etat;
 
+    boolean liberer() {
+        if (!"ACQUISE".equals(etat)) {
+            return false;
+        }
+        etat = "LIBEREE";
+        return true;
+    }
+
     Reservation(Long applicationId, Long offerId, String key, String etat) {
         this.applicationId = applicationId;
         this.offerId = offerId;

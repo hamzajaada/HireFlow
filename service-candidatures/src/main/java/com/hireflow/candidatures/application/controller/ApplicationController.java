@@ -36,7 +36,13 @@ public class ApplicationController {
         if (key.isBlank() || key.length() > 255) {
             throw new IllegalArgumentException("idempotencyKey invalide");
         }
-        var result = service.deposer(req, key);
+        ApplicationResponse result;
+        try {
+            result = service.deposer(req, key);
+        } catch (org.springframework.dao.DataIntegrityViolationException conflict) {
+            // Un autre POST peut avoir valide la meme cle pendant la premiere transaction.
+            result = service.relireDepot(req, key, conflict);
+        }
         return org.springframework.http.ResponseEntity.accepted()
                 .location(java.net.URI.create("/applications/" + result.id())).body(result);
     }

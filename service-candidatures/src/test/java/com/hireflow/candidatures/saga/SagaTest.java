@@ -38,5 +38,33 @@ class SagaTest {
         assertEquals("DEPOSEE", service.findById(app.id()).statut().name());
         verify(publisher).publish(eq(CandidatureConfirmeeEvent.TOPIC), any());
         assertEquals(created.eventId(), validated.causationId());
+        var cancel = new CandidatureAnnuleeEvent(reserved,
+                reserved.payload().resultat("ANNULEE", app.id(), "RETRAIT"));
+        saga.receive(cancel);
+        saga.receive(cancel);
+        saga.receive(reserved);
+        assertEquals("ANNULEE", service.findById(app.id()).statut().name());
+        verify(publisher, never()).publish(eq(CandidatureAnnuleeEvent.TOPIC), any());
+    }
+
+    @Test
+    void profilRefuseEtRejeu() {
+        var req = new com.hireflow.candidatures.application.dto.ApplicationRequest(
+                3L, "refus8@example.org", null, null, List.of());
+        var app = service.deposer(req, "tp8-refus");
+        var captor = org.mockito.ArgumentCaptor.forClass(CandidatureCreeeEvent.class);
+        verify(publisher).publish(eq(CandidatureCreeeEvent.TOPIC), captor.capture());
+        var source = captor.getValue();
+        var refusal = new CandidatRefuseEvent(source,
+                source.payload().resultat("EN_ATTENTE_CANDIDAT", null, "PROFIL_BLOQUE"));
+        saga.receive(refusal);
+        saga.receive(refusal);
+        saga.receive(new CandidatValideEvent(source, source.payload()));
+        assertEquals("ANNULEE", service.findById(app.id()).statut().name());
+        assertEquals("PROFIL_BLOQUE", service.findById(app.id()).motif());
+        verify(publisher).publish(eq(CandidatureAnnuleeEvent.TOPIC), any());
+        verify(publisher, never()).publish(eq(CandidatureConfirmeeEvent.TOPIC), any());
+        assertThrows(com.hireflow.candidatures.common.BusinessException.class,
+                () -> service.deposer(req, "cle-differente"));
     }
 }

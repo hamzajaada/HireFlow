@@ -56,4 +56,25 @@ public class PlacesSaga {
         publisher.publish(PlaceRefuseeEvent.TOPIC, new PlaceRefuseeEvent(event,
                 event.payload().resultat("EN_ATTENTE_PLACE", null, reason)));
     }
+
+    @KafkaListener(topics = CandidatureAnnuleeEvent.TOPIC, containerFactory = "sagaFactory")
+    @Transactional
+    public void receive(CandidatureAnnuleeEvent event) {
+        var p = event.payload();
+        // Meme verrou que la reservation, y compris quand les topics arrivent dans le desordre.
+        var offer = offers.lockOffer(p.offerId()).orElse(null);
+        if (offer == null) {
+            return;
+        }
+        var reservation = reservations.findById(p.applicationId()).orElse(null);
+        if (reservation == null) {
+            reservations.save(new Reservation(p.applicationId(), p.offerId(), event.correlationId(), "ANNULEE"));
+            return;
+        }
+        if (reservation.getOfferId().equals(p.offerId())
+                && reservation.getCorrelationId().equals(event.correlationId()) && reservation.liberer()) {
+            offer.setPlacesDisponibles(offer.getPlacesDisponibles() + 1);
+            log.info("Place liberee candidature={} eventId={}", p.applicationId(), event.eventId());
+        }
+    }
 }
