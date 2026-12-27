@@ -30,6 +30,7 @@ import java.util.Map;
 @Transactional
 public class ApplicationService {
 
+    private final com.hireflow.candidatures.lecture.CandidatureVueRepository vues;
     private final ApplicationRepository applications;
     private final com.hireflow.candidatures.saga.SagaPublisher saga;
     private final ApplicationEventProducer events;          // Kafka (sprint 2)
@@ -74,6 +75,9 @@ public class ApplicationService {
                 .offerId(req.offerId()).candidatEmail(email).cvUrl(req.cvUrl())
                 .lettreMotivation(req.lettreMotivation()).date(LocalDate.now()).build());
         var payload = CandidatureMapper.snapshot(app, req.competences());
+        var vue = new com.hireflow.candidatures.lecture.CandidatureVue();
+        vue.appliquer(payload, app.getStatut().name());
+        vues.save(vue);
         saga.publish(CandidatureCreeeEvent.TOPIC, new CandidatureCreeeEvent(key, payload));
         return ApplicationResponse.from(app);
     }
