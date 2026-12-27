@@ -16,6 +16,8 @@ public class CandidatureVue {
         candidatEmail = p.candidatEmail();
         date = p.date();
         candidatId = p.candidatId();
+        candidatNom = p.candidatNom();
+        offreIntitule = p.offreIntitule();
         profil = p.profil();
         reservationId = p.reservationId();
         motif = p.motif();
@@ -33,6 +35,8 @@ public class CandidatureVue {
     private java.time.LocalDate date;
     private Long candidatId;
     private String profil;
+    private String candidatNom;
+    private String offreIntitule;
     private Long reservationId;
     private String motif;
     private String statutDepot;
