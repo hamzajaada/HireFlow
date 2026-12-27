@@ -51,7 +51,6 @@ class ApplicationServiceTest {
 
         assertThrows(RejectedApplicationException.class, () -> service.deposer(req));
         verify(applications, never()).save(any());
-        verify(events, never()).applicationSubmitted(any());
     }
 
     @Test
@@ -77,7 +76,6 @@ class ApplicationServiceTest {
 
         assertEquals(ApplicationStatus.DEPOSEE, res.statut());
         assertEquals("amine@email.com", res.candidatEmail());
-        verify(events).applicationSubmitted(any());
     }
 
     @Test

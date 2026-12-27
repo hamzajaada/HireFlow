@@ -25,8 +25,6 @@ public class TalentEventsListener {
         switch (e.eventType()) {
             case "application.accepted" -> applicationAcceptedListener.onAccepted(new ApplicationAcceptedEvent(
                     e.applicationId(), e.offerId(), e.candidatEmail(), e.date()));
-            case "application.submitted" -> applicationSubmittedListener.onSubmitted(new ApplicationSubmittedEvent(
-                    e.applicationId(), e.offerId(), e.candidatEmail(), e.cvUrl(), e.date()));
             case "interview.completed" -> interviewCompletedListener.onCompleted(new InterviewCompletedEvent(
                     e.applicationId(), e.offerId(), e.candidatEmail(), e.note(), e.avis()));
             default -> log.warn("Type inconnu {}", e.eventType());

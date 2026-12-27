@@ -28,7 +28,6 @@ class EventPublisherTest {
 
         TransactionSynchronizationManager.initSynchronization();
         try {
-            applications.applicationSubmitted(application);
             interviews.interviewCompleted(interview);
             applications.applicationAccepted(application);
             verifyNoInteractions(kafka);
@@ -36,14 +35,13 @@ class EventPublisherTest {
                     .thenReturn(CompletableFuture.failedFuture(new RuntimeException("Kafka indisponible")));
             TransactionSynchronizationManager.getSynchronizations().forEach(sync -> sync.afterCommit());
             var events = org.mockito.ArgumentCaptor.forClass(HireFlowEvent.class);
-            verify(kafka, times(3)).send(eq("hireflow.events"), eq("101"), events.capture());
+            verify(kafka, times(2)).send(eq("hireflow.events"), eq("101"), events.capture());
             var values = events.getAllValues();
-            assertEquals(java.util.List.of("application.submitted", "interview.completed", "application.accepted"),
+            assertEquals(java.util.List.of("interview.completed", "application.accepted"),
                     values.stream().map(HireFlowEvent::eventType).toList());
-            assertEquals("cv.pdf", values.get(0).cvUrl());
-            assertEquals(16, values.get(1).note());
-            assertNotNull(values.get(2).date());
-            assertEquals(3, values.stream().map(HireFlowEvent::eventId).distinct().count());
+            assertEquals(16, values.get(0).note());
+            assertNotNull(values.get(1).date());
+            assertEquals(2, values.stream().map(HireFlowEvent::eventId).distinct().count());
         } finally {
             TransactionSynchronizationManager.clearSynchronization();
         }

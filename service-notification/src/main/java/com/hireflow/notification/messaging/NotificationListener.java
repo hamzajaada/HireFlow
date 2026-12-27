@@ -36,8 +36,6 @@ public class NotificationListener {
         log.info("Reçu {} eventId={} partition={} offset={}", e.eventType(), e.eventId(),
                 record.partition(), record.offset());
         switch (e.eventType()) {
-            case "application.submitted" -> onApplicationSubmitted(new ApplicationSubmittedEvent(
-                    e.applicationId(), e.offerId(), e.candidatEmail(), e.cvUrl(), e.date()));
             case "interview.completed" -> onInterviewCompleted(new InterviewCompletedEvent(
                     e.applicationId(), e.offerId(), e.candidatEmail(), e.note(), e.avis()));
             case "application.accepted" -> onApplicationAccepted(new ApplicationAcceptedEvent(

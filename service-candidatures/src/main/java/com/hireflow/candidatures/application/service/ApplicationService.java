@@ -67,7 +67,6 @@ public class ApplicationService {
                 .lettreMotivation(req.lettreMotivation())
                 .date(LocalDate.now())
                 .build());                                  // statut = DEPOSEE par défaut
-        events.applicationSubmitted(app);                   // sprint 2 : prévient Douae
         return ApplicationResponse.from(app);
     }
 
