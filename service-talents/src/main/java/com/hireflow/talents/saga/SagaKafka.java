@@ -12,6 +12,8 @@ import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.support.converter.StringJsonMessageConverter;
 import org.springframework.util.backoff.FixedBackOff;
 
+@org.springframework.boot.autoconfigure.AutoConfigurationPackage(basePackageClasses = {
+        com.hireflow.journal.inbox.ProcessedEvent.class, com.hireflow.journal.outbox.OutboxEvent.class})
 @Configuration
 @Slf4j
 public class SagaKafka {
