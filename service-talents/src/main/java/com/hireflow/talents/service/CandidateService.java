@@ -29,7 +29,7 @@ public class CandidateService {
     private final CandidateRepository candidates;
     private final ScreeningTestRepository tests;
 
-    /** Email reçu par RabbitMQ : texte@texte.texte, sans espace ni deuxième @ (ex. amine@email.com). */
+    /** Email reçu par Kafka : texte@texte.texte, sans espace ni deuxième @ (ex. amine@email.com). */
     private static final Pattern EMAIL_VALIDE = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
 
     /** RG1, RG2 : email obligatoire et unique (sans tenir compte des majuscules). */
@@ -87,13 +87,13 @@ public class CandidateService {
                 historique.size());
     }
 
-    /** RG5 : appelé par RabbitMQ. Trouve le candidat par email, ou le crée avec un nom provisoire. */
+    /** RG5 : appelé par Kafka. Trouve le candidat par email, ou le crée avec un nom provisoire. */
     public Candidate creerOuMettreAJour(String email) {
         if (email == null || !EMAIL_VALIDE.matcher(email).matches()) {   // message mal formé : on n'enregistre rien
-            throw new IllegalArgumentException("Email invalide reçu par RabbitMQ : " + email);
+            throw new IllegalArgumentException("Email invalide reçu par Kafka : " + email);
         }
         Candidate c = candidates.findByEmailIgnoreCase(email).orElseGet(() -> {
-            log.info("Nouveau candidat créé depuis RabbitMQ : {}", email);
+            log.info("Nouveau candidat créé depuis Kafka : {}", email);
             return candidates.save(Candidate.builder()
                     .nom(email.substring(0, email.indexOf('@')))       // nom provisoire : la partie avant @
                     .email(email.toLowerCase())

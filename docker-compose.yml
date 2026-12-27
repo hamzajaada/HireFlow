@@ -1,26 +1,63 @@
 
 # Infrastructure locale de Hire-Flow.
-#   docker compose up -d                       -> RabbitMQ + Mailpit (pour développer depuis l'IDE)
-#   docker compose --profile apps up -d --build -> RabbitMQ + les 7 applications (démo)
-# Console RabbitMQ : http://localhost:15672 (hireflow / hireflow)
+#   docker compose up -d                       -> Kafka + Mailpit (pour développer depuis l'IDE)
+#   docker compose --profile apps up -d --build -> Kafka + les 7 applications (démo)
+# Kafka UI : http://localhost:8090
 x-app: &app
   profiles: ["apps"]
   restart: on-failure        # si le Config Server n'est pas encore prêt, le service redémarre
   environment: &env
     CONFIG_SERVER_URL: http://config-server:8888
     EUREKA_URL: http://service-registry:8761/eureka/
-    RABBITMQ_HOST: rabbitmq # le nom du conteneur, pas localhost
+    KAFKA_BOOTSTRAP_SERVERS: kafka:29092
 
 services:
-  rabbitmq:
-    image: rabbitmq:4-management
-    container_name: hireflow-rabbitmq
+  kafka:
+    image: apache/kafka:3.9.0
+    ports: ["127.0.0.1:9092:9092"]
     environment:
-      RABBITMQ_DEFAULT_USER: hireflow
-      RABBITMQ_DEFAULT_PASS: hireflow
-    ports:
-      - "5672:5672"
-      - "15672:15672"
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:29092,EXTERNAL://:9092,CONTROLLER://kafka:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-broker-api-versions.sh", "--bootstrap-server", "localhost:9092"]
+      interval: 5s
+      timeout: 10s
+      retries: 15
+
+  kafka-init:
+    image: apache/kafka:3.9.0
+    depends_on:
+      kafka: { condition: service_healthy }
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        for topic in hireflow.events talents.dlq; do
+          cli=/opt/kafka/bin/kafka-topics.sh
+          "$$cli" --bootstrap-server kafka:29092 --create --if-not-exists --topic "$$topic" --partitions 3 --replication-factor 1
+          description=$$("$$cli" --bootstrap-server kafka:29092 --describe --topic "$$topic")
+          echo "$$description"
+          echo "$$description" | grep -E 'PartitionCount: 3[[:space:]]+ReplicationFactor: 1([[:space:]]|$)'
+        done
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:v0.7.2
+    ports: ["127.0.0.1:8090:8080"]
+    environment:
+      KAFKA_CLUSTERS_0_NAME: hireflow
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+    depends_on:
+      kafka: { condition: service_healthy }
 
   # Serveur SMTP de test : recoit les emails de service-notification (port 1025),
   # boite de reception web : http://localhost:8025
@@ -55,25 +92,38 @@ services:
     <<: *app
     build: { context: ., args: { MODULE: service-offres } }
     ports: ["8081:8081"]
-    depends_on: [config-server, service-registry, rabbitmq]
+    depends_on:
+      config-server: { condition: service_started }
+      service-registry: { condition: service_started }
+      kafka-init: { condition: service_completed_successfully }
 
   service-candidatures:
     <<: *app
     build: { context: ., args: { MODULE: service-candidatures } }
     ports: ["8082:8082"]
-    depends_on: [config-server, service-registry, rabbitmq]
+    depends_on:
+      config-server: { condition: service_started }
+      service-registry: { condition: service_started }
+      kafka-init: { condition: service_completed_successfully }
 
   service-talents:
     <<: *app
     build: { context: ., args: { MODULE: service-talents } }
     ports: ["8083:8083"]
-    depends_on: [config-server, service-registry, rabbitmq]
+    depends_on:
+      config-server: { condition: service_started }
+      service-registry: { condition: service_started }
+      kafka-init: { condition: service_completed_successfully }
 
   service-notification:
     <<: *app
     build: { context: ., args: { MODULE: service-notification } }
     ports: ["8084:8084"]
-    depends_on: [config-server, service-registry, rabbitmq, mailpit]
+    depends_on:
+      config-server: { condition: service_started }
+      service-registry: { condition: service_started }
+      kafka-init: { condition: service_completed_successfully }
+      mailpit: { condition: service_started }
     environment:
       <<: *env
       MAIL_HOST: mailpit           # le nom du conteneur, pas localhost

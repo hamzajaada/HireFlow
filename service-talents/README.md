@@ -5,7 +5,7 @@ Membre 2 · également responsable d'Eureka (`service-registry`).
 service-talents tient la base des candidats connus et de leurs tests de compétences. Dans le parcours de recrutement, il :
 
 - **donne le profil** d'un candidat à service-candidatures avant un entretien (Feign ②) ;
-- **réagit aux 3 événements RabbitMQ** de service-candidatures : il crée le profil au dépôt et prévient le RH, enregistre l'évaluation de l'entretien, puis lance l'onboarding quand le candidat est retenu.
+- **réagit aux 3 événements Kafka** de service-candidatures : il crée le profil au dépôt et prévient le RH, enregistre l'évaluation de l'entretien, puis lance l'onboarding quand le candidat est retenu.
 
 | | |
 |---|---|
@@ -16,7 +16,7 @@ service-talents tient la base des candidats connus et de leurs tests de compéte
 
 ## Démarrer et vérifier
 
-Prérequis : RabbitMQ (`docker compose up -d`), puis `config-server` et `service-registry` démarrés.
+Prérequis : Kafka (`docker compose up -d`), puis `config-server` et `service-registry` démarrés.
 
 ```bash
 ./mvnw -pl service-talents spring-boot:run
@@ -27,7 +27,7 @@ Prérequis : RabbitMQ (`docker compose up -d`), puis `config-server` et `service
 | Swagger | http://localhost:8083/swagger-ui.html |
 | Liste des candidats | http://localhost:8083/candidates (ou via la Gateway : http://localhost:8080/candidates) |
 | Console H2 | http://localhost:8083/h2-console · JDBC `jdbc:h2:mem:talentsdb` · utilisateur `sa`, sans mot de passe |
-| Files RabbitMQ | http://localhost:15672 (`hireflow` / `hireflow`) → Queues → `talents.*` |
+| Kafka UI | http://localhost:8090 / Topics / `hireflow.events` |
 
 **Données de démo** (mêmes emails que dans les autres services) :
 
@@ -75,27 +75,21 @@ GET /candidates/by-email/amine@email.com/profile
 
 Candidat inconnu : 404. Côté candidatures, le fallback affiche alors un résumé vide et l'entretien est quand même planifié.
 
-## RabbitMQ : les 3 événements consommés
+## Kafka : les 3 événements consommés
 
-Les 3 files sont liées à l'exchange `hireflow.events` (type topic) publié par service-candidatures. Chaque service consommateur a sa propre file : un même événement est copié à offres et à talents.
+Le topic `hireflow.events` reçoit les trois types. Chaque service possède son propre groupe Kafka et lit les messages indépendamment.
 
-| Routing key | File | Ce que fait talents | Statut du candidat |
+| eventType | Groupe | Ce que fait talents | Statut du candidat |
 |---|---|---|---|
-| `application.submitted` | `talents.application-submitted` | Crée le candidat s'il est inconnu (nom provisoire = partie avant le `@`), log `[RH] Nouvelle candidature` | → EN_PROCESSUS |
-| `interview.completed` | `talents.interview-completed` | Ajoute un test « Entretien · candidature N », score = note × 5 (sur 100) | → EVALUE |
-| `application.accepted` | `talents.application-accepted` | Log `[ONBOARDING] Email de bienvenue envoyé à …` (email simulé) | → EMBAUCHE |
+| `application.submitted` | `service-talents-group` | Crée le candidat s'il est inconnu (nom provisoire = partie avant le `@`), log `[RH] Nouvelle candidature` | → EN_PROCESSUS |
+| `interview.completed` | `service-talents-group` | Ajoute un test « Entretien · candidature N », score = note × 5 (sur 100) | → EVALUE |
+| `application.accepted` | `service-talents-group` | Log `[ONBOARDING] Email de bienvenue envoyé à …` (email simulé) | → EMBAUCHE |
 
 **Le statut ne recule jamais** : NOUVEAU → EN_PROCESSUS → EVALUE → EMBAUCHE. Un candidat déjà EMBAUCHE qui postule ailleurs reste EMBAUCHE.
 
-**Un message reçu deux fois ne change rien** (idempotence). RabbitMQ peut livrer un message plus d'une fois : un entretien déjà enregistré pour cette candidature est ignoré, et l'email d'onboarding n'est envoyé qu'une fois.
+**Un message reçu deux fois ne change rien** (idempotence). Kafka peut livrer un message plus d'une fois : un entretien déjà enregistré pour cette candidature est ignoré, et l'email d'onboarding n'est envoyé qu'une fois.
 
-**Message en erreur : 3 essais, puis la DLQ**
-
-- Si un listener échoue, Spring réessaie 2 fois (après 1 s, puis 2 s) : `spring.rabbitmq.listener.simple.retry.*` dans `config-repo`.
-- Après le 3ᵉ échec, le message n'est **pas** remis dans sa file, ce qui évite une boucle infinie. Il est republié par un `RepublishMessageRecoverer` dans l'exchange `talents.dlx` (fanout), puis la file `talents.dlq`.
-- Le message y est conservé intact, avec la cause de l'erreur en en-têtes : `x-exception-message`, `x-exception-stacktrace`, `x-original-routingKey`.
-- Pour le lire : console RabbitMQ → Queues → `talents.dlq` → *Get messages*. Pour le rejouer après correction : le republier sur `hireflow.events` avec sa routing key d'origine.
-- Exemple de cause : un email mal formé est refusé avant tout accès à la base, avec le message « Email invalide reçu par RabbitMQ : … ».
+**Message en erreur** — après trois tentatives, le groupe Talents publie le message dans `talents.dlq` avec la cause en en-tête.
 
 ## Règles métier
 
@@ -116,40 +110,15 @@ Les 3 files sont liées à l'exchange `hireflow.events` (type topic) publié par
 ./mvnw -pl service-talents verify
 ```
 
-25 tests, sans RabbitMQ ni Config Server (configuration de test dans `src/test/resources`).
+Tests avec Kafka embarqué, sans broker externe ni Config Server (configuration de test dans `src/test/resources`).
 
 | Classe | Type | Ce qu'elle vérifie |
 |---|---|---|
-| `CandidateServiceTest` | unitaire (Mockito) | RG2, RG5, RG8, emails invalides reçus par RabbitMQ, profil (dernier test, sans test, inconnu) |
+| `CandidateServiceTest` | unitaire (Mockito) | RG2, RG5, RG8, emails invalides reçus par Kafka, profil (dernier test, sans test, inconnu) |
 | `MessagingTraitementsTest` | unitaire (Mockito) | RG6, RG7 et l'idempotence des traitements |
 | `CandidateControllerTest` | contrôleur (`@WebMvcTest`) | codes 201, 400, 404 et champs JSON du profil Feign ② |
-| `ListenersIntegrationTest` | intégration (`TestRabbitTemplate`, sans serveur RabbitMQ) | parcours complet dépôt → entretien → embauche avec des messages construits comme ceux de candidatures (en-tête `__TypeId__` étranger) : conversion JSON, RG5 à RG8, doublons |
-| `RabbitConfigDeadLetterTest` | unitaire | la DLQ est liée à `talents.dlx`, un message en échec y est republié avec sa cause |
-
-### Simuler les événements à la main
-
-Avec talents et RabbitMQ démarrés, dans **Git Bash** (en PowerShell, `curl` et la syntaxe des fonctions sont différents) :
-
-```bash
-pub() {
-  curl -s -u hireflow:hireflow -X POST "http://localhost:15672/api/exchanges/%2F/hireflow.events/publish" \
-    -H "content-type: application/json" \
-    -d "{\"routing_key\":\"$1\",\"properties\":{\"content_type\":\"application/json\"},\"payload_encoding\":\"string\",\"payload\":\"$(printf '%s' "$2" | sed 's/"/\\"/g')\"}"
-  echo
-}
-
-pub application.submitted '{"applicationId":101,"offerId":1,"candidatEmail":"karim@email.com","cvUrl":null,"date":"2026-11-20"}'
-pub interview.completed   '{"applicationId":101,"offerId":1,"candidatEmail":"karim@email.com","note":16,"avis":"Tres bon profil"}'
-pub application.accepted  '{"applicationId":101,"offerId":1,"candidatEmail":"karim@email.com","date":"2026-11-20"}'
-
-curl http://localhost:8083/candidates/by-email/karim@email.com
-```
-
-- Chaque `pub` doit répondre `{"routed":true}`. Sinon, le message n'est pas parti : `not_json` vient souvent d'un accent mal encodé par le terminal.
-- Résultat attendu : karim est EMBAUCHE, avec un test « Entretien · candidature 101 » à 80, et le log `[ONBOARDING]`.
-- Un email invalide, comme `"karim@"`, finit dans `talents.dlq` après environ 3 secondes.
+| `ListenersIntegrationTest` | Kafka embarqué | dépôt, entretien, embauche, doublons et email invalide vers talents.dlq |
 
 ## Points ouverts
 
 - **Note d'entretien** : enregistrée sur 100 (note × 5) pour respecter RG3. Le document des livrables indique score = note. À valider en équipe.
-- **Messages de test dans `offres.*`** : chaque `pub` de `interview.completed` ou `application.accepted` est aussi copié dans les files de service-offres. Les purger avant de tester les listeners d'offres, sinon ils seront rejoués.

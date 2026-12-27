@@ -1,6 +1,6 @@
 package com.hireflow.notification.enums;
 
-/** Un type de notification par événement RabbitMQ. */
+/** Un type de notification par événement Kafka. */
 public enum TypeNotification {
     CANDIDATURE_RECUE,   // application.submitted
     ENTRETIEN_NOTE,      // interview.completed

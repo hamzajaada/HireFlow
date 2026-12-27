@@ -16,9 +16,9 @@ public class OpenApiConfig {
                 .version("sprint 2")
                 .description("Candidats et tests de compétences (membre 2). "
                         + "Expose le profil d'un candidat à service-candidatures (Feign ②) et consomme "
-                        + "3 événements RabbitMQ (exchange hireflow.events) : application.submitted (création "
+                        + "3 événements Kafka (topic hireflow.events) : application.submitted (création "
                         + "du profil, statut EN_PROCESSUS), interview.completed (test « Entretien », EVALUE) et "
                         + "application.accepted (EMBAUCHE + email d'onboarding simulé). Un message en échec "
-                        + "après 3 essais est conservé dans la file talents.dlq."));
+                        + "après 3 essais est conservé dans le topic talents.dlq."));
     }
 }

@@ -4,7 +4,7 @@ Application de suivi du recrutement d'une PME, en microservices Spring Boot.
 Un candidat dépose une candidature sur une offre, elle passe en entretien, puis elle est retenue ou refusée.
 Une candidature retenue clôture l'offre, déclenche l'onboarding du candidat et lui envoie un email.
 
-Les services communiquent en **synchrone** avec **OpenFeign** (+ Resilience4j) quand ils ont besoin d'une réponse immédiate, et en **asynchrone** avec **RabbitMQ** pour prévenir les autres services qu'un événement a eu lieu (sans attendre de réponse).
+Les services communiquent en **synchrone** avec **OpenFeign** (+ Resilience4j) quand ils ont besoin d'une réponse immédiate, et en **asynchrone** avec **Kafka** pour prévenir les autres services qu'un événement a eu lieu (sans attendre de réponse).
 
 L'organisation du dépôt reprend celle du projet de référence du cours, [tp-ms-ecom](https://github.com/salimk/tp-ms-ecom) (M. KHALIL Salim).
 
@@ -26,18 +26,19 @@ L'organisation du dépôt reprend celle du projet de référence du cours, [tp-m
 | V2 | Eureka + Gateway | `service-registry` (8761), `gateway` (8080, routes `lb://`) |
 | V3 | Config Server | `config-server` (8888) qui sert `config-repo/` |
 | V4 | OpenFeign | `service-candidatures` → `service-offres` (éligibilité) et → `service-talents` (profil) |
-| V5 | Service de notification découplé + RabbitMQ | `service-notification` : écoute les 3 événements et envoie les emails via **Mailpit** |
+| V5 | Service de notification découplé + Kafka | `service-notification` : écoute les 3 événements et envoie les emails via **Mailpit** |
 | V6 | Résilience | Resilience4j sur les 2 clients Feign : retry, circuit breaker, fallback (`config-repo/service-candidatures.properties`) |
+| V7 | Migration RabbitMQ vers Kafka | KRaft, Kafka UI, publication après commit et groupes de consommateurs |
 
 ## Stack
 
 - Java 17, Maven (wrapper fourni : `./mvnw`)
 - Spring Boot 3.5, Spring Cloud 2025.0 (Config Server, Eureka, Gateway, OpenFeign, Resilience4j)
 - Spring Data JPA + **H2 en mémoire** (une base par service, données de démo dans `data.sql`)
-- **RabbitMQ** (Spring AMQP) pour les événements
+- **Kafka** (Spring Kafka) pour les événements
 - **Spring Mail + Mailpit** pour les emails (SMTP de test, aucun email ne part vraiment sur Internet)
 - Lombok, springdoc-openapi (Swagger)
-- Docker Compose : l'infrastructure (RabbitMQ, Mailpit) et, en option, les 7 applications
+- Docker Compose : l'infrastructure (Kafka, Mailpit) et, en option, les 7 applications
 
 ## Structure du dépôt
 
@@ -54,12 +55,12 @@ Hire-Flow/
 ├── service-notification/    Notification (emails via Mailpit)     port 8084
 ├── postman/                 Collection Postman de toute l'équipe
 ├── Dockerfile               Une image pour toutes les applications (argument MODULE)
-└── docker-compose.yml       RabbitMQ + Mailpit (+ les 7 applications avec --profile apps)
+└── docker-compose.yml       Kafka + Mailpit (+ les 7 applications avec --profile apps)
 ```
 
 Détail du service talents : [service-talents/README.md](service-talents/README.md).
 
-Chaque service n'a dans `src/main/resources/application.properties` que son nom et l'adresse du Config Server ; tout le reste (port, H2, RabbitMQ, Eureka, Resilience4j, routes, SMTP) est dans `config-repo/`.
+Chaque service n'a dans `src/main/resources/application.properties` que son nom et l'adresse du Config Server ; tout le reste (port, H2, Kafka, Eureka, Resilience4j, routes, SMTP) est dans `config-repo/`.
 
 ## Les endpoints (tous via la Gateway, http://localhost:8080)
 
@@ -75,28 +76,28 @@ Une candidature n'a ni `PUT` ni `DELETE` : c'est un choix métier. Une candidatu
 
 Swagger de chaque service : `http://localhost:<port>/swagger-ui.html`.
 
-## OpenFeign (synchrone) et RabbitMQ (asynchrone)
+## OpenFeign (synchrone) et Kafka (asynchrone)
 
 - **OpenFeign est synchrone** : `service-candidatures` appelle un autre service et attend sa réponse (vérifier qu'une offre accepte la candidature, récupérer le profil d'un candidat avant l'entretien). Resilience4j l'entoure pour ne pas planter quand le service appelé est arrêté : 3 tentatives, puis circuit breaker, puis fallback (réponse 503 claire).
-- **RabbitMQ est asynchrone** : `service-candidatures` publie un événement et continue sans attendre ; les services intéressés le traitent quand ils le reçoivent. L'événement n'est publié **qu'après le commit** de la transaction, pour ne jamais annoncer une candidature qui n'existe pas en base.
+- **Kafka est asynchrone** : `service-candidatures` publie un événement et continue sans attendre ; les services intéressés le traitent quand ils le reçoivent. L'événement n'est publié **qu'après le commit** de la transaction, pour ne jamais annoncer une candidature qui n'existe pas en base.
 
-`service-candidatures` publie sur l'exchange `hireflow.events` (type *topic*) avec une routing key. Chaque consommateur a **sa propre file** liée à cet exchange, donc un même événement est copié à tous les services qui l'écoutent.
+Le topic `hireflow.events` reçoit les trois types. Chaque service possède son propre groupe Kafka et lit les messages indépendamment.
 
 ```
-                                   ┌─> offres.*        (service-offres)
-candidatures ──> hireflow.events ──┼─> talents.*       (service-talents)
-                                   └─> notification.*  (service-notification) ──SMTP──> Mailpit
+                                   ┌─> service-offres  (service-offres)
+candidatures ──> hireflow.events ──┼─> service-talents (service-talents)
+                                   └─> notification    (service-notification) ──SMTP──> Mailpit
 ```
 
 ## Contrats partagés (à ne pas changer sans prévenir l'équipe)
 
 | Type | Nom | Émetteur → consommateur | Contenu |
 |------|-----|-------------------------|---------|
-| Feign ① | `POST /offers/{id}/eligibility` | candidatures → offres | compétences déclarées → offre ouverte ? compétences couvertes ? |
+| Feign ① | `POST /offers/{id}/eligibility` | candidatures → offres | compétences déclarées → offre ouverte — compétences couvertes — |
 | Feign ② | `GET /candidates/by-email/{email}/profile` | candidatures → talents | experienceAnnees, statut, dernier score |
-| RabbitMQ | `application.submitted` | candidatures → talents, notification | applicationId, offerId, candidatEmail, cvUrl, date |
-| RabbitMQ | `interview.completed` | candidatures → offres, talents, notification | applicationId, offerId, candidatEmail, note, avis |
-| RabbitMQ | `application.accepted` | candidatures → offres, talents, notification | applicationId, offerId, candidatEmail, date |
+| Kafka | `application.submitted` | candidatures → talents, notification | applicationId, offerId, candidatEmail, cvUrl, date |
+| Kafka | `interview.completed` | candidatures → offres, talents, notification | applicationId, offerId, candidatEmail, note, avis |
+| Kafka | `application.accepted` | candidatures → offres, talents, notification | applicationId, offerId, candidatEmail, date |
 
 Emails envoyés par `service-notification` :
 
@@ -114,7 +115,7 @@ Si Mailpit est arrêté, le message est retenté 3 fois, puis abandonné sans bl
    ```bash
    docker compose up -d
    ```
-   RabbitMQ sur `localhost:5672` (console http://localhost:15672, `hireflow` / `hireflow`) et Mailpit (boîte mail http://localhost:8025).
+   Kafka sur `localhost:9092` (Kafka UI http://localhost:8090) et Mailpit (boîte mail http://localhost:8025).
 2. Compiler et tester tout le projet depuis la racine :
    ```bash
    ./mvnw clean install
@@ -132,7 +133,7 @@ Pour développer `service-candidatures` sans les autres services : profil `fake`
 docker compose --profile apps up -d --build
 ```
 
-Les 7 applications, RabbitMQ et Mailpit démarrent dans des conteneurs. Compter 2 à 3 minutes avant que tout soit enregistré dans Eureka. Pour tout arrêter :
+Les 7 applications, Kafka et Mailpit démarrent dans des conteneurs. Compter 2 à 3 minutes avant que tout soit enregistré dans Eureka. Pour tout arrêter :
 
 ```bash
 docker compose --profile apps down
@@ -159,3 +160,24 @@ La branche `main` contient toujours un projet qui compile et démarre. **Personn
 6. Après la fusion, supprimer la branche et repartir de `main` à jour.
 
 Yasmine et Abderahman travaillent dans le même module `service-candidatures` : chacun reste dans son package (`application` ou `interview`).
+
+## TP7 — Vérifier Kafka
+
+Depuis la racine, compiler avec `./mvnw package -DskipTests`. Démarrer Docker Desktop puis lancer `docker compose up -d` pour travailler depuis l'IDE ou
+`docker compose --profile apps up -d --build` pour la démonstration complète.
+Contrôler `docker compose logs kafka-init` et http://localhost:8090 :
+`hireflow.events` et `talents.dlq` ont chacun trois partitions et une réplique.
+La création automatique est désactivée. En cas de paramètres incorrects, corriger le topic avant de relancer les services.
+
+1. Dans le dossier 5 de la collection Postman via la Gateway (8080), déposer une candidature, planifier puis noter son entretien et retenir le candidat.
+2. Dans Kafka UI, filtrer par clé (applicationId en texte). Vérifier dans la même partition les offsets croissants de
+   `application.submitted`, `interview.completed`, `application.accepted`.
+   Chaque JSON contient eventId (UUID), eventVersion (1), occurredAt (UTC), correlationId (applicationId en texte),
+   eventType, applicationId, offerId, candidatEmail et les champs métier du tableau ci-dessus.
+3. Vérifier l'offre clôturée, le candidat EMBAUCHE et les quatre e-mails (deux au candidat et deux aux RH) dans http://localhost:8025.
+   Sur une autre offre, refuser une candidature après notation (trois e-mails au total pour ce parcours) et vérifier que l'offre reste ouverte.
+4. Redémarrer uniquement Notification et vérifier les offsets de service-notification-group dans Kafka UI.
+   Les bases H2 en mémoire sont réinitialisées au redémarrage, les offsets restent dans Kafka. Le groupe reprend sans renvoyer les anciens e-mails.
+5. Arrêter Kafka après un dépôt, noter un entretien et contrôler le log d'échec après expiration du délai d'envoi,
+   puis relancer Kafka. Le premier envoi peut attendre les métadonnées pendant 60 secondes. Une publication après commit peut être perdue sans Outbox. Une relivraison peut aussi
+   produire des doublons malgré l'idempotence du producteur.

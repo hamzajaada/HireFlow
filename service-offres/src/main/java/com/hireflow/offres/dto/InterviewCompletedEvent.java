@@ -1,6 +1,6 @@
 package com.hireflow.offres.dto;
 
-/** Recu depuis service-candidatures : publie quand un entretien est note (routing key interview.completed), consomme par service-offres et service-talents. */
+/** Recu depuis service-candidatures : publie quand un entretien est note (eventType interview.completed), consomme par service-offres et service-talents. */
 public record InterviewCompletedEvent(
         Long applicationId,
         Long offerId,

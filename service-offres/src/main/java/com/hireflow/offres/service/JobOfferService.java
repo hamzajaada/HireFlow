@@ -73,7 +73,7 @@ public class JobOfferService {
                         "Compétence " + skillId + " introuvable sur l'offre " + id));
         offer.getRequiredSkills().remove(skill);            // orphanRemoval = true supprime la ligne
     }
-    // ---------- appelés par les listeners RabbitMQ (sprint 2) ----------
+    // ---------- appelés par les listeners Kafka (sprint 2) ----------
 
     /** RG8 : un entretien noté met à jour le nombre d'entretiens et la note moyenne. */
     public void enregistrerEntretien(Long offerId, Integer note) {

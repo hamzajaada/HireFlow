@@ -10,6 +10,6 @@ public interface ScreeningTestRepository extends JpaRepository<ScreeningTest, Lo
     /** Le plus récent d'abord. */
     List<ScreeningTest> findByCandidateIdOrderByDateDescIdDesc(Long candidateId);
 
-    /** Pour ne pas enregistrer deux fois le même test (message RabbitMQ reçu deux fois). */
+    /** Pour ne pas enregistrer deux fois le même test (message Kafka reçu deux fois). */
     boolean existsByCandidateIdAndTest(Long candidateId, String test);
 }
